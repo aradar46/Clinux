@@ -3,6 +3,7 @@
 Clinux - Linux Cleaner & Portable App Manager
 """
 
+import os
 import sys
 import time
 import socket
@@ -10,7 +11,6 @@ import argparse
 import webbrowser
 import threading
 import subprocess
-import urllib.request
 from pathlib import Path
 
 # Ensure repo root is on sys.path
@@ -25,6 +25,7 @@ from core.installer import (
 )
 from core.server import create_server
 from core.agentblock import AgentBlock
+from core.instance import build_id, running_info, stop_running
 
 
 def find_free_port(start_port: int = 8421) -> int:
@@ -37,17 +38,6 @@ def find_free_port(start_port: int = 8421) -> int:
                 return port
             port += 1
     return start_port
-
-
-def check_server_running(host: str, port: int) -> bool:
-    """Check if Clinux is already active on host:port"""
-    try:
-        url = f"http://{host}:{port}/api/system-info"
-        req = urllib.request.Request(url, headers={"User-Agent": "ClinuxLauncher"})
-        with urllib.request.urlopen(req, timeout=0.5) as resp:
-            return resp.status == 200
-    except Exception:
-        return False
 
 
 def open_browser_tab(url: str):
@@ -123,7 +113,13 @@ def main():
     host = args.host
     url = f"http://{host}:{target_port}/"
 
-    if check_server_running(host, target_port):
+    running = running_info(host, target_port)
+    if running and running.get("build") != build_id() and running.get("home") == str(Path.home()):
+        print("Another version of Clinux is running. Replacing it...")
+        if stop_running(host, target_port):
+            running = None
+
+    if running:
         print(f"✓ Clinux is already running at {url}. Opening browser tab...")
         if not args.no_browser:
             open_browser_tab(url)
@@ -134,6 +130,9 @@ def main():
 
     auto_shutdown = not args.keep_alive
     server = create_server(host=host, port=port, installer=installer, auto_shutdown=auto_shutdown)
+    server.can_restart = True
+    # After an update the open page keeps the key it already has.
+    server.agentblock_key = os.environ.pop("CLINUX_KEY", "") or server.agentblock_key
     # The page needs this key to change AgentBlock settings. After '#' it never reaches the server log.
     url += f"#key={server.agentblock_key}"
 
@@ -170,6 +169,13 @@ def main():
             server.server_close()
         except Exception:
             pass
+
+    if server.restart_with:
+        os.environ["CLINUX_KEY"] = server.agentblock_key
+        command = [sys.executable, str(server.restart_with), "--host", host, "--port", str(port), "--no-browser"]
+        command += ["--keep-alive"] if args.keep_alive else []
+        command += ["--db", args.db] if args.db else []
+        os.execv(sys.executable, command)
 
 
 if __name__ == "__main__":

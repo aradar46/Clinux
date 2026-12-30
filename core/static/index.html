@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Clinux</title>
   <link rel="icon" type="image/png" href="/static/icon.png?v=2">
-  <link rel="stylesheet" href="/static/app.css?v=4.2">
+  <link rel="stylesheet" href="/static/app.css?v=4.3">
 </head>
 <body>
 <svg hidden>
@@ -24,13 +24,15 @@
   <symbol id="i-git" viewBox="0 0 24 24"><path d="M6 8v8M18 8c0 5-7 4-11.500 8.500M6 3.500a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400zM18 3.500a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400zM6 16.100a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400z"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
   <symbol id="i-disk" viewBox="0 0 24 24"><path d="M4 14h16v6H4zM6 4h12l2 10H4zM16 17h1"/></symbol>
+  <symbol id="i-setup" viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4M5 19h14"/></symbol>
   <symbol id="i-running" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></symbol>
 </svg>
 
 <nav class="side" aria-label="Main">
   <div class="brand"><img src="/static/icon.png?v=2" alt="">Clinux</div>
   <div id="tabs"></div>
-  <a class="end" href="#options" data-tab="options"><svg class="i" aria-hidden="true"><use href="#i-options"/></svg>Settings</a>
+  <a class="end" href="#setup" data-tab="setup"><svg class="i" aria-hidden="true"><use href="#i-setup"/></svg>Setup</a>
+  <a href="#options" data-tab="options"><svg class="i" aria-hidden="true"><use href="#i-options"/></svg>Settings</a>
   <button data-do="quit"><svg class="i" aria-hidden="true"><use href="#i-quit"/></svg>Quit</button>
 </nav>
 
@@ -161,7 +163,7 @@
         <button class="btn" data-do="stow" data-arg="stow:__all__">Stow all</button>
         <button class="btn" data-menu="stowAll">More</button>
       </div>
-      <p class="bad" id="noStow" hidden>GNU Stow is not installed. Install the "stow" package first.</p>
+      <p class="bad" id="noStow" hidden>Stow is not installed. <a href="#setup">Open Setup</a></p>
       <div class="rows" id="pkgRows"></div>
       <details style="margin-top:12px">
         <summary>Stow options</summary>
@@ -176,7 +178,7 @@
   <section id="view-agentblock" hidden>
     <div class="head"><h1>AgentBlock</h1></div>
     <p class="note">Hides folders from the apps below when you open them from the app menu or a new terminal. A program that tries to get around it still can.</p>
-    <p class="bad" id="abMissing" hidden style="margin-top:8px">Firejail is not installed. Install the "firejail" package first.</p>
+    <p class="bad" id="abMissing" hidden style="margin-top:8px">Firejail is not installed, so AgentBlock cannot work yet. <a href="#setup">Open Setup</a></p>
 
     <div class="panel">
     <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Hidden folders <span class="count" id="abFoldersN"></span></h2><button class="btn" data-do="abFolder">Hide a folder</button></div>
@@ -213,6 +215,23 @@
   </section>
 
   <!-- Settings -->
+  <section id="view-setup" hidden>
+    <div class="head"><h1>Setup</h1><button class="btn" data-do="setupCheck">Check again</button></div>
+    <div class="panel">
+      <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-setup"/></svg>To install <span class="count" id="setupMissingN"></span></h2></div>
+      <div class="rows" id="setupMissing"></div>
+      <div id="setupAll" hidden>
+        <p class="note" id="setupHow">Each one is optional: only the page named needs it. To install them all, run this in a terminal:</p>
+        <div class="line"><pre class="out grow" id="setupCommand"></pre><button class="btn main" data-do="copyInstall" data-arg="">Copy</button></div>
+      </div>
+      <p class="note" id="setupUnknown" hidden>Clinux does not know your system's package manager. Install these with your own; package names can differ a little.</p>
+    </div>
+    <div class="panel">
+      <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-package"/></svg>Installed <span class="count" id="setupDoneN"></span></h2></div>
+      <div class="rows" id="setupDone"></div>
+    </div>
+  </section>
+
   <section id="view-options" hidden>
     <div class="head"><h1>Settings</h1></div>
     <div class="panel">
@@ -407,6 +426,6 @@
 <div id="menu" popover></div>
 <div id="toasts" popover="manual" role="status"></div>
 
-<script src="/static/app.js?v=4.2"></script>
+<script src="/static/app.js?v=4.3"></script>
 </body>
 </html>

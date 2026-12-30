@@ -82,7 +82,7 @@ main > section { max-width: 980px; margin: 0 auto; }
 .head + .panel { margin-top: 0; }
 .note { color: var(--muted); }
 .warn, .sub.warn { color: var(--warn); }
-.sub.good { color: var(--accent); }
+.good, .sub.good { color: var(--accent); }
 .sub.bad { color: var(--danger); }
 .bad { color: var(--danger); }
 .small { font-size: 12.5px; }

@@ -34,5 +34,8 @@ chmod +x "$INSTALL_DIR/app.py"
 echo "Adding desktop launcher entry..."
 python3 "$INSTALL_DIR/app.py" --install-desktop-entry
 
+# "Update Clinux" sets this, because the running Clinux restarts itself.
+if [ -n "$CLINUX_NO_START" ]; then exit 0; fi
+
 echo "Starting Clinux..."
 python3 "$INSTALL_DIR/app.py"

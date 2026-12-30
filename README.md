@@ -11,6 +11,7 @@
 - **AI & Skills**: Toggles agent skills on/off across Claude Code, Antigravity, and Codex. Can prune Hugging Face, PyTorch, and Ollama model weights and session logs.
 - **Dotfiles**: GUI Stow against `~/.dotfiles`.
 - **AgentBlock**: Hides private folders from chosen apps and terminal commands. Needs [Firejail](https://firejail.wordpress.com/). Stops normal access, not a program actively trying to escape. Snap and Flatpak apps are not supported. Can also add the folders to Claude Code's deny list.
+- **Setup**: Lists the tools Clinux uses, shows which are missing, and gives the install command for Arch, Debian/Ubuntu or Fedora.
 
 ![The Cleaner page](image/README/cleaner.png)
 

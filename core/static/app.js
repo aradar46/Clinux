@@ -132,6 +132,7 @@ const PAGES = {
   ai: () => ACTIONS.aiPart(S.aiPart),
   dotfiles: loadDotfiles,
   agentblock: loadAgentblock,
+  setup: loadSetup,
   options: renderSettings,
 };
 
@@ -452,6 +453,23 @@ async function agentblock(action, value, old = '') {
   const result = await must('agentblock/action', { action, value, old, key: localStorage.getItem('clinux_agentblock_key') || '' });
   toast(result.message);
   await loadAgentblock();
+}
+
+// ---- Setup ------------------------------------------------------------------
+async function loadSetup() {
+  S.setup = await api('setup');
+  const missing = S.setup.tools.filter(t => !t.installed);
+  const done = S.setup.tools.filter(t => t.installed);
+  const line = t => tile(t.page === 'AgentBlock' ? 'agentblock' : t.page === 'Dotfiles' ? 'dotfiles' : 'package') + text(t.name, `${t.page}: ${t.why}`);
+  $('setupMissingN').textContent = missing.length;
+  $('setupDoneN').textContent = done.length;
+  fill('setupMissing', missing.map(t => row(line(t),
+    t.install ? btn('Copy command', 'copyInstall', t.install, t.name) : `<span class="note">Package: ${esc(t.package)}</span>`)).join('')
+    || empty('Nothing. Every tool Clinux uses is installed.'));
+  fill('setupDone', done.map(t => row(line(t), '<span class="good">Installed</span>')).join('') || empty('Nothing yet.'));
+  $('setupAll').hidden = !S.setup.install_all;
+  $('setupCommand').textContent = S.setup.install_all;
+  $('setupUnknown').hidden = !missing.length || !!S.setup.install_all;
 }
 
 // ---- Settings ---------------------------------------------------------------
@@ -867,6 +885,17 @@ const ACTIONS = {
   },
   abCmd: async () => { await agentblock('add_cmd', $('abCmdInput').value); $('abCmdInput').value = ''; },
 
+  // Setup
+  setupCheck: async () => {
+    await loadSetup();
+    const left = S.setup.tools.filter(t => !t.installed).length;
+    toast(left ? `${plural(left, 'tool')} still missing.` : 'Everything is installed.');
+  },
+  copyInstall: async command => {
+    await navigator.clipboard.writeText(command || S.setup.install_all);
+    toast('Copied. Paste it in a terminal, then come back here.');
+  },
+
   // Settings
   saveSettings,
   tabShow: (id, el) => { S.options.tabs.find(t => t.id === id).visible = el.checked; return saveSettings(); },
@@ -886,8 +915,16 @@ const ACTIONS = {
   update: async () => {
     toast('Updating…');
     const result = await api('self-update', {});
-    if (result.success) toast('Updated. Quit and open Clinux again to use the new version.');
-    else showOutput('The update failed', result);
+    if (!result.success) return showOutput('The update failed', result);
+    if (!result.changed) return toast('You already have the newest version.');
+    if (!result.restarting) return toast('Updated. Quit and open Clinux again to use the new version.');
+    toast('Updated. Restarting…');
+    for (let i = 0; i < 60; i++) {
+      await new Promise(done => setTimeout(done, 250));
+      const info = await fetch('/api/system-info').then(r => r.json()).catch(() => null);
+      if (info && info.build !== S.build) return location.reload();
+    }
+    toast('Clinux did not come back. Open it again from the app menu.', true);
   },
   quit: async () => {
     if (!await ask('Quit Clinux?', 'You can close this tab afterwards.', 'Quit')) return;
@@ -1011,14 +1048,24 @@ const ping = () => fetch('/api/heartbeat', { method: 'POST', body: client }).cat
 ping();
 const heartbeat = setInterval(ping, 3000);
 const refresher = setInterval(() => { if (S.tab === 'dashboard' && !document.hidden) loadProcesses().catch(() => {}); }, 5000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  ping();
+  if (S.tab === 'setup') attempt(loadSetup); // back from the terminal
+});
 window.addEventListener('pagehide', () => navigator.sendBeacon('/api/shutdown', client));
 
 attempt(async () => {
   const [info, options] = await Promise.all([api('system-info'), api('options')]);
   S.home = info.home;
+  S.build = info.build;
   S.options = options.options;
   applyTheme();
+  // The first time, start on Setup if a tool is missing.
+  if (!location.hash && !localStorage.getItem('clinux_setup_seen')) {
+    localStorage.setItem('clinux_setup_seen', '1');
+    if ((await api('setup')).tools.some(t => !t.installed)) history.replaceState(null, '', '#setup');
+  }
   window.addEventListener('hashchange', openPage);
   openPage();
 });

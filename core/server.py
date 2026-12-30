@@ -27,6 +27,8 @@ from .disk_analyzer import DiskAnalyzer
 from .ai_manager import SkillManager, AIStorageManager, AIRuntimeDetector
 from .dotfiles_manager import DotfilesManager
 from .agentblock import AgentBlock
+from .instance import INSTALL_DIR, build_id
+from . import system_tools
 
 import time
 import threading
@@ -54,6 +56,9 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
         self.shutdown_timeout = shutdown_timeout
         self.disconnect_grace = disconnect_grace
         self.running = True
+        self.build = build_id()
+        self.can_restart = False  # app.py sets this
+        self.restart_with: Optional[Path] = None
         self.active_clients = set()
         self.disconnect_timestamp = None
 
@@ -195,6 +200,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             self._handle_api_system_info()
         elif path == '/api/options':
             self._handle_api_options()
+        elif path == '/api/setup':
+            self._send_json(system_tools.status())
         elif path == '/api/cleaner/scan':
             self._handle_api_cleaner_scan()
         elif path == '/api/ai/skills':
@@ -322,7 +329,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             "desktop_dir": str(DEFAULT_DESKTOP_DIR),
             "db_path": str(self.db.db_path),
             "bin_in_path": bin_in_path,
-            "user": os.environ.get("USER", "user")
+            "user": os.environ.get("USER", "user"),
+            "build": self.server.build
         })
 
     def _handle_api_options(self):
@@ -391,6 +399,7 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', f'{content_type}; charset=utf-8' if 'text' in content_type or 'javascript' in content_type else content_type)
             self.send_header('Content-Length', str(len(content)))
+            self.send_header('Cache-Control', 'no-cache')
             self.end_headers()
             self.wfile.write(content)
         except Exception as e:
@@ -547,9 +556,10 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             env = os.environ.copy()
             env["HOME"] = str(Path.home())
             env["PATH"] = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+            env["CLINUX_NO_START"] = "1"  # this server restarts itself instead
 
             try:
-                cmd = "curl -fsSL https://raw.githubusercontent.com/aradar46/Clinux/main/install.sh | bash"
+                cmd = "set -o pipefail; curl -fsSL https://raw.githubusercontent.com/aradar46/Clinux/main/install.sh | bash"
                 res = subprocess.run(
                     ["bash", "-c", cmd],
                     capture_output=True,
@@ -558,11 +568,18 @@ class AppRequestHandler(BaseHTTPRequestHandler):
                     env=env
                 )
                 output = (res.stdout + res.stderr).strip()
+                changed = res.returncode == 0 and build_id(INSTALL_DIR) != self.server.build
+                restarting = changed and self.server.can_restart
                 self._send_json({
                     "success": res.returncode == 0,
                     "returncode": res.returncode,
+                    "changed": changed,
+                    "restarting": restarting,
                     "output": output or "Update completed."
                 })
+                if restarting:
+                    self.server.restart_with = INSTALL_DIR / "app.py"
+                    threading.Thread(target=self.server.shutdown, daemon=True).start()
             except Exception as e:
                 self._send_json({
                     "success": False,
