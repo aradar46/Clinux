@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Dict, Any
@@ -8,6 +9,24 @@ class DiskAnalyzer:
     def __init__(self, ai_storage=None, cleaner=None):
         self.ai_storage = ai_storage
         self.cleaner = cleaner
+
+    @staticmethod
+    def usage() -> Dict[str, Any]:
+        """Used and free space of the home disk. Instant, unlike analyze()."""
+        try:
+            usage = shutil.disk_usage(Path.home())
+            total_bytes, used_bytes, free_bytes = usage.total, usage.used, usage.free
+        except OSError:
+            total_bytes, used_bytes, free_bytes = 0, 0, 0
+        return {
+            "total_bytes": total_bytes,
+            "total_formatted": Database.format_size(total_bytes),
+            "used_bytes": used_bytes,
+            "used_formatted": Database.format_size(used_bytes),
+            "free_bytes": free_bytes,
+            "free_formatted": Database.format_size(free_bytes),
+            "usage_percent": round(used_bytes / total_bytes * 100) if total_bytes > 0 else 0,
+        }
 
     def analyze(self) -> Dict[str, Any]:
         home_path = Path.home()
@@ -43,18 +62,8 @@ class DiskAnalyzer:
         except Exception:
             pass
 
-        # Real filesystem disk usage via shutil.disk_usage
-        import shutil
-        total_bytes, used_bytes, free_bytes = 0, 0, 0
-        try:
-            usage = shutil.disk_usage(home_path)
-            total_bytes = usage.total
-            used_bytes = usage.used
-            free_bytes = usage.free
-        except Exception:
-            pass
-
-        disk_pct = round((used_bytes / total_bytes * 100)) if total_bytes > 0 else 0
+        usage = self.usage()
+        disk_pct = usage["usage_percent"]
 
         # Calculate system health dynamically
         failed_services_count = 0
@@ -86,13 +95,7 @@ class DiskAnalyzer:
         health_str = f"SYSTEM HEALTH: [{ascii_bar}] {health_pct}% — {health_status}"
 
         return {
-            "total_bytes": total_bytes,
-            "total_formatted": Database.format_size(total_bytes),
-            "used_bytes": used_bytes,
-            "used_formatted": Database.format_size(used_bytes),
-            "free_bytes": free_bytes,
-            "free_formatted": Database.format_size(free_bytes),
-            "usage_percent": disk_pct,
+            **usage,
             "health_percent": health_pct,
             "health_status": health_status,
             "health_ascii_bar": ascii_bar,

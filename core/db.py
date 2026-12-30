@@ -17,13 +17,11 @@ DEFAULT_OPTIONS = {
         {"id": "cleaner", "name": "Cleaner", "visible": True, "category": "SYSTEM"},
         {"id": "apps", "name": "Portable Apps", "visible": True, "category": "DEVELOPMENT"},
         {"id": "ai", "name": "AI & Skills", "visible": True, "category": "AI & SKILLS"},
-        {"id": "dotfiles", "name": "Dotfiles", "visible": True, "category": "PERSONAL"}
+        {"id": "dotfiles", "name": "Dotfiles", "visible": True, "category": "PERSONAL"},
+        {"id": "agentblock", "name": "AgentBlock", "visible": True, "category": "PERSONAL"}
     ],
     "appearance": {
-        "theme": "classic-green",
-        "font": "bitmap",
-        "crt_effects": True,
-        "animations": False
+        "theme": "system"
     },
     "behavior": {
         "confirm_destructive": True,

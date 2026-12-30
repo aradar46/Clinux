@@ -24,35 +24,32 @@ class TestOptionsManager(unittest.TestCase):
         self.assertIn("appearance", opts)
         self.assertIn("behavior", opts)
         self.assertIn("modules", opts)
-        self.assertEqual(len(opts["tabs"]), 5)
-        self.assertEqual(opts["appearance"]["theme"], "classic-green")
+        self.assertEqual(len(opts["tabs"]), 6)
+        self.assertEqual(opts["appearance"]["theme"], "system")
 
     def test_database_save_and_merge_options(self):
         custom_opts = self.db.get_options()
-        custom_opts["appearance"]["theme"] = "amber-crt"
-        custom_opts["appearance"]["crt_effects"] = False
+        custom_opts["appearance"]["theme"] = "light"
         custom_opts["tabs"][0]["visible"] = False
 
         saved = self.db.save_options(custom_opts)
-        self.assertEqual(saved["appearance"]["theme"], "amber-crt")
-        self.assertFalse(saved["appearance"]["crt_effects"])
+        self.assertEqual(saved["appearance"]["theme"], "light")
         self.assertFalse(saved["tabs"][0]["visible"])
 
         fetched = self.db.get_options()
-        self.assertEqual(fetched["appearance"]["theme"], "amber-crt")
-        self.assertFalse(fetched["appearance"]["crt_effects"])
+        self.assertEqual(fetched["appearance"]["theme"], "light")
         self.assertFalse(fetched["tabs"][0]["visible"])
 
     def test_database_reset_options(self):
         custom_opts = self.db.get_options()
-        custom_opts["appearance"]["theme"] = "midnight"
+        custom_opts["appearance"]["theme"] = "dark"
         self.db.save_options(custom_opts)
 
         res = self.db.reset_options()
-        self.assertEqual(res["appearance"]["theme"], "classic-green")
+        self.assertEqual(res["appearance"]["theme"], "system")
 
         fetched = self.db.get_options()
-        self.assertEqual(fetched["appearance"]["theme"], "classic-green")
+        self.assertEqual(fetched["appearance"]["theme"], "system")
 
 
 class TestOptionsApi(unittest.TestCase):
@@ -83,10 +80,10 @@ class TestOptionsApi(unittest.TestCase):
             data = json.loads(resp.read().decode('utf-8'))
             self.assertIn("options", data)
             opts = data["options"]
-            self.assertEqual(opts["appearance"]["theme"], "classic-green")
+            self.assertEqual(opts["appearance"]["theme"], "system")
 
         # POST /api/options
-        opts["appearance"]["theme"] = "midnight"
+        opts["appearance"]["theme"] = "dark"
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.port}/api/options",
             data=json.dumps({"options": opts}).encode('utf-8'),
@@ -96,12 +93,12 @@ class TestOptionsApi(unittest.TestCase):
             self.assertEqual(resp.status, 200)
             res_data = json.loads(resp.read().decode('utf-8'))
             self.assertTrue(res_data.get("success"))
-            self.assertEqual(res_data["options"]["appearance"]["theme"], "midnight")
+            self.assertEqual(res_data["options"]["appearance"]["theme"], "dark")
 
         # Verify POST persistence
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/options") as resp:
             data = json.loads(resp.read().decode('utf-8'))
-            self.assertEqual(data["options"]["appearance"]["theme"], "midnight")
+            self.assertEqual(data["options"]["appearance"]["theme"], "dark")
 
         # Reset via API
         req_reset = urllib.request.Request(
@@ -111,7 +108,7 @@ class TestOptionsApi(unittest.TestCase):
         )
         with urllib.request.urlopen(req_reset) as resp:
             res_reset = json.loads(resp.read().decode('utf-8'))
-            self.assertEqual(res_reset["options"]["appearance"]["theme"], "classic-green")
+            self.assertEqual(res_reset["options"]["appearance"]["theme"], "system")
 
 
 if __name__ == "__main__":

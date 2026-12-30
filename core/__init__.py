@@ -12,3 +12,4 @@ from .cleaner import SystemCleaner
 from .ai_manager import SkillManager, AIStorageManager, AIRuntimeDetector
 from .dotfiles_manager import DotfilesManager
 from .disk_analyzer import DiskAnalyzer
+from .agentblock import AgentBlock

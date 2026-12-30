@@ -39,44 +39,45 @@ class SystemScanner:
             cls._icon_cache[icon_name] = None
             return None
 
-        clean_stem = Path(icon_name).stem.lower()
+        # Only drop an image ending: "co.posit.positron" is a full name, not a file ending in ".positron".
+        full_name = re.sub(r"\.(png|svg|xpm|ico)$", "", Path(icon_name).name, flags=re.IGNORECASE)
+        for clean_stem in dict.fromkeys([full_name, full_name.lower()]):
+            direct_checks = [
+                Path(f"/usr/share/pixmaps/{clean_stem}.png"),
+                Path(f"/usr/share/pixmaps/{clean_stem}.svg"),
+                Path(f"/usr/share/pixmaps/{clean_stem}.xpm"),
+                Path.home() / f".local/share/icons/hicolor/scalable/apps/{clean_stem}.svg",
+                Path.home() / f".local/share/icons/hicolor/128x128/apps/{clean_stem}.png",
+                Path.home() / f".local/share/icons/hicolor/48x48/apps/{clean_stem}.png",
+                Path(f"/usr/share/icons/hicolor/scalable/apps/{clean_stem}.svg"),
+                Path(f"/usr/share/icons/hicolor/128x128/apps/{clean_stem}.png"),
+                Path(f"/usr/share/icons/hicolor/64x64/apps/{clean_stem}.png"),
+                Path(f"/usr/share/icons/hicolor/48x48/apps/{clean_stem}.png"),
+                Path(f"/usr/share/icons/hicolor/32x32/apps/{clean_stem}.png"),
+                Path.home() / f".icons/{clean_stem}.png",
+                Path.home() / f".icons/{clean_stem}.svg"
+            ]
 
-        direct_checks = [
-            Path(f"/usr/share/pixmaps/{clean_stem}.png"),
-            Path(f"/usr/share/pixmaps/{clean_stem}.svg"),
-            Path(f"/usr/share/pixmaps/{clean_stem}.xpm"),
-            Path.home() / f".local/share/icons/hicolor/scalable/apps/{clean_stem}.svg",
-            Path.home() / f".local/share/icons/hicolor/128x128/apps/{clean_stem}.png",
-            Path.home() / f".local/share/icons/hicolor/48x48/apps/{clean_stem}.png",
-            Path(f"/usr/share/icons/hicolor/scalable/apps/{clean_stem}.svg"),
-            Path(f"/usr/share/icons/hicolor/128x128/apps/{clean_stem}.png"),
-            Path(f"/usr/share/icons/hicolor/64x64/apps/{clean_stem}.png"),
-            Path(f"/usr/share/icons/hicolor/48x48/apps/{clean_stem}.png"),
-            Path(f"/usr/share/icons/hicolor/32x32/apps/{clean_stem}.png"),
-            Path.home() / f".icons/{clean_stem}.png",
-            Path.home() / f".icons/{clean_stem}.svg"
-        ]
+            for cand in direct_checks:
+                if cand.exists() and cand.is_file():
+                    cls._icon_cache[icon_name] = str(cand.resolve())
+                    return str(cand.resolve())
 
-        for cand in direct_checks:
-            if cand.exists() and cand.is_file():
-                cls._icon_cache[icon_name] = str(cand.resolve())
-                return str(cand.resolve())
-
-        for base in [Path.home() / ".local/share/icons", Path("/usr/share/icons")]:
-            if not base.exists():
-                continue
-            for theme_dir in base.iterdir():
-                if not theme_dir.is_dir():
+            for base in [Path.home() / ".local/share/icons", Path("/usr/share/icons")]:
+                if not base.exists():
                     continue
-                for size in ["scalable", "128x128", "64x64", "48x48"]:
-                    cand_svg = theme_dir / size / "apps" / f"{clean_stem}.svg"
-                    if cand_svg.exists():
-                        cls._icon_cache[icon_name] = str(cand_svg.resolve())
-                        return str(cand_svg.resolve())
-                    cand_png = theme_dir / size / "apps" / f"{clean_stem}.png"
-                    if cand_png.exists():
-                        cls._icon_cache[icon_name] = str(cand_png.resolve())
-                        return str(cand_png.resolve())
+                for theme_dir in base.iterdir():
+                    if not theme_dir.is_dir():
+                        continue
+                    for size in ["scalable", "128x128", "64x64", "48x48"]:
+                        cand_svg = theme_dir / size / "apps" / f"{clean_stem}.svg"
+                        if cand_svg.exists():
+                            cls._icon_cache[icon_name] = str(cand_svg.resolve())
+                            return str(cand_svg.resolve())
+                        cand_png = theme_dir / size / "apps" / f"{clean_stem}.png"
+                        if cand_png.exists():
+                            cls._icon_cache[icon_name] = str(cand_png.resolve())
+                            return str(cand_png.resolve())
 
         cls._icon_cache[icon_name] = None
         return None

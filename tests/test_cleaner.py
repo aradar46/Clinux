@@ -5,6 +5,7 @@ from unittest import mock
 from pathlib import Path
 import urllib.request
 import json
+import subprocess
 
 from core.cleaner import SystemCleaner
 from core.db import Database
@@ -212,15 +213,27 @@ class TestCleanerHttpApi(unittest.TestCase):
             self.assertIn("freed_bytes", data)
 
     def test_cleaner_clean_api_with_password(self):
+        # Never call the real sudo here: three wrong passwords lock the user's account.
+        real_run = subprocess.run
+        sudo_calls = []
+
+        def fake_run(cmd, *args, **kwargs):
+            if cmd[0] != "sudo":
+                return real_run(cmd, *args, **kwargs)
+            sudo_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, "", "sudo: 1 incorrect password attempt")
+
         url = f"http://127.0.0.1:{self.port}/api/cleaner/clean"
         body = json.dumps({"targets": ["pacman"], "password": "wrongpassword123"}).encode('utf-8')
         req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with mock.patch("core.cleaner.subprocess.run", side_effect=fake_run), \
+                urllib.request.urlopen(req, timeout=5) as resp:
             self.assertEqual(resp.status, 200)
             data = json.loads(resp.read().decode('utf-8'))
             self.assertIn("results", data)
             pacman_res = next((r for r in data["results"] if r["id"] == "pacman"), None)
             self.assertIsNotNone(pacman_res)
             self.assertFalse(pacman_res["success"])
-            self.assertIsNotNone(pacman_res.get("error"))
+            self.assertEqual(pacman_res["error"], "Incorrect sudo password")
+        self.assertEqual(len(sudo_calls), 1)
 

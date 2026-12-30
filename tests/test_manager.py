@@ -15,6 +15,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from core.db import Database
 from core.installer import Installer, ArchiveError
+from core.scanner import SystemScanner
 from core.server import create_server
 
 
@@ -241,6 +242,20 @@ class TestTarGzManager(unittest.TestCase):
             self.assertTrue(sample_items[0]["ignored"])
 
 
+class TestSystemIcons(unittest.TestCase):
+    def test_names_with_dots_and_capitals_are_found(self):
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch("core.scanner.Path.home", return_value=Path(home)), \
+                mock.patch.dict("core.scanner.SystemScanner._icon_cache", clear=True):
+            icons = Path(home) / ".local/share/icons/hicolor/128x128/apps"
+            icons.mkdir(parents=True)
+            for name in ("zz.test.dotted", "zz.test.Capital", "zztestplain"):
+                (icons / f"{name}.png").write_bytes(b"x")
+                self.assertEqual(SystemScanner.find_system_icon(name), str((icons / f"{name}.png").resolve()))
+            self.assertIsNotNone(SystemScanner.find_system_icon("zztestplain.png"))
+            self.assertIsNotNone(SystemScanner.find_system_icon("ZZTestPlain"))
+
+
 class TestHttpServerApi(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -270,7 +285,7 @@ class TestHttpServerApi(unittest.TestCase):
             self.assertEqual(resp.status, 200)
             content = resp.read().decode('utf-8')
             self.assertIn("Clinux", content)
-            self.assertIn("Install Tarball", content)
+            self.assertIn("Install from archive", content)
 
     def test_get_stats_and_system_info(self):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/stats") as resp:

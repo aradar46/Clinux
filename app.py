@@ -24,6 +24,7 @@ from core.installer import (
     DEFAULT_DESKTOP_DIR
 )
 from core.server import create_server
+from core.agentblock import AgentBlock
 
 
 def find_free_port(start_port: int = 8421) -> int:
@@ -133,6 +134,13 @@ def main():
 
     auto_shutdown = not args.keep_alive
     server = create_server(host=host, port=port, installer=installer, auto_shutdown=auto_shutdown)
+    # The page needs this key to change AgentBlock settings. After '#' it never reaches the server log.
+    url += f"#key={server.agentblock_key}"
+
+    try:
+        AgentBlock().refresh_runner()
+    except OSError as e:
+        print(f"Could not update the AgentBlock runner: {e}", file=sys.stderr)
 
     print("\n" + "=" * 65)
     print("  📦  Clinux, Linux Cleaner & Portable App Manager")

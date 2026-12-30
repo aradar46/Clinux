@@ -10,6 +10,7 @@
 - **App Manager**: Installs `.tar.gz`, `.tar.xz`, and `.zip` binaries into `~/.local/opt/` with desktop menu entries and `$PATH` symlinks.
 - **AI & Skills**: Toggles agent skills on/off across Claude Code, Antigravity, and Codex. Can prune Hugging Face, PyTorch, and Ollama model weights and session logs.
 - **Dotfiles**: GUI Stow against `~/.dotfiles`.
+- **AgentBlock**: Hides private folders from chosen apps and terminal commands. Needs [Firejail](https://firejail.wordpress.com/). Stops normal access, not a program actively trying to escape. Snap and Flatpak apps are not supported. Can also add the folders to Claude Code's deny list.
 
 ![1788585092103](image/README/1788585092103.png)
 

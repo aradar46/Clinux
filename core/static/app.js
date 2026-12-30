@@ -1,2410 +1,1024 @@
-/**
- * Clinux 1.0 - Vintage 1990s Linux Utility JavaScript
- * Pure Vanilla JS with Zero External Dependencies
+/*
+ * Clinux front end. Plain JavaScript, no dependencies.
+ *
+ * Buttons name an action with data-do, fields with data-change / data-input, forms with
+ * data-submit, and "More" buttons name a menu with data-menu. data-arg is passed along.
+ * All of them are looked up in ACTIONS and MENUS below.
  */
+'use strict';
 
-class ClinuxApp {
-  constructor() {
-    this.apps = [];
-    this.discoveredApps = [];
-    this.stats = {};
-    this.systemInfo = {};
-    this.currentTab = 'dashboard';
-    this.currentSort = 'name_asc';
-    this.searchQuery = '';
-    this.bannerDismissed = false;
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const icon = name => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+// A row's picture: the app's own icon when there is one, a drawn one otherwise.
+const tile = (name, image = '') =>
+  `<span class="tile">${icon(name)}${image ? `<img src="${esc(image)}" alt="" loading="lazy">` : ''}</span>`;
+const iconUrl = path => (path ? `/api/icons/view?path=${encodeURIComponent(path)}` : '');
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-    // Selected Navigation Index for Keyboard Navigation
-    this.selectedNavIdx = 0;
-    this.navItemKeys = ['dashboard', 'security', 'cleaner', 'storage', 'services', 'all', 'ai', 'dotfiles'];
+const S = {
+  tab: '', home: '', options: null,
+  procs: null, procSort: 'cpu',
+  clean: null, cleanPicked: new Set(),
+  apps: [], found: [], appPart: 'installed', app: null,
+  skills: [], skillsRoot: '', aiPart: 'skills', groups: {}, aiStorage: null,
+  dot: null, openPkgs: new Set(),
+  ab: null,
+};
 
-    // Security Audit State
-    this.securityData = null;
-
-    // CRT Effect
-    this.crtEnabled = true;
-
-    // Active App in Focus
-    this.activeApp = null;
-    this.clientId = 'client_' + Math.random().toString(36).substring(2, 10);
-
-    // Cleaner State
-    this.cleanerData = null;
-    this.selectedCleanerTargets = new Set();
-    this.isCleaning = false;
-
-    // AI State
-    this.aiSubTab = 'skills';
-    this.aiSkills = [];
-    this.aiCategories = [];
-    this.aiStorage = { models: [], workspaces: [] };
-    this.selectedAgentTargets = ['claude', 'agy'];
-    this.aiFilterCategory = 'all';
-    this.aiSkillSearchQuery = '';
-
-    // File Browser
-    this.browserMode = 'all';
-    this.browserTargetInputId = null;
-    this.browserOnSelectCallback = null;
-    this.browserCurrentPath = '';
-    // Dotfiles State
-    this.dotfilesData = null;
-    this.dotfilesFilter = 'all';
-    this.dotfilesSearch = '';
-    this.expandedPkgFiles = {};
-
-    this.init();
-  }
-
-  async init() {
-    this.setupTheme();
-    this.setupCRT();
-    this.setupEventListeners();
-    this.startHeartbeat();
-    await this.fetchSystemInfo();
-    await this.fetchOptions();
-    await this.refreshApps();
-    await this.fetchDiscovered();
-    await this.refreshTopProcesses();
-    if (this.options && this.options.behavior && !this.options.behavior.start_dashboard) {
-      const firstTab = (this.options.tabs.find(t => t.visible) || {}).id || 'dashboard';
-      this.setTab(firstTab);
-    } else {
-      this.setTab('dashboard');
-    }
-  }
-
-  startHeartbeat() {
-    const sendPing = () => {
-      fetch('/api/heartbeat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_id: this.clientId })
-      }).catch(() => {});
-    };
-
-    sendPing();
-    setInterval(sendPing, 3000);
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') sendPing();
+// ---- Talking to the server --------------------------------------------------
+async function api(path, body, method) {
+  let res;
+  try {
+    res = await fetch('/api/' + path, body === undefined && !method ? {} : {
+      method: method || 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
     });
-
-    const handleClose = () => {
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon('/api/shutdown', JSON.stringify({ client_id: this.clientId }));
-      }
-    };
-    window.addEventListener('beforeunload', handleClose);
-    window.addEventListener('pagehide', handleClose);
-  }
-
-  // =========================================================================
-  // Theme & CRT Effect Settings
-  // =========================================================================
-  setupTheme() {
-    const savedTheme = localStorage.getItem('clinux_theme') || 'dark';
-    document.documentElement.setAttribute('data-theme', savedTheme);
-  }
-
-  toggleTheme() {
-    const current = document.documentElement.getAttribute('data-theme') || 'dark';
-    const next = current === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('clinux_theme', next);
-    this.toast(`Theme set to ${next}`, 'info');
-  }
-
-  setupCRT() {
-    const savedCRT = localStorage.getItem('clinux_crt');
-    this.crtEnabled = savedCRT !== 'off';
-    if (this.crtEnabled) {
-      document.body.classList.add('crt-mode');
-    } else {
-      document.body.classList.remove('crt-mode');
-    }
-    this.updateCRTButton();
-  }
-
-  toggleCRT() {
-    this.crtEnabled = !this.crtEnabled;
-    if (this.crtEnabled) {
-      document.body.classList.add('crt-mode');
-      localStorage.setItem('clinux_crt', 'on');
-    } else {
-      document.body.classList.remove('crt-mode');
-      localStorage.setItem('clinux_crt', 'off');
-    }
-    this.updateCRTButton();
-    this.toast(`CRT Effect: ${this.crtEnabled ? 'ON' : 'OFF'}`, 'info');
-  }
-
-  updateCRTButton() {
-    const btn = document.getElementById('crtToggleBtn');
-    if (btn) btn.innerText = `CRT: ${this.crtEnabled ? 'ON' : 'OFF'}`;
-  }
-
-  // =========================================================================
-  // Event Listeners & Keyboard Navigation
-  // =========================================================================
-  setupEventListeners() {
-    const searchInput = document.getElementById('searchInput');
-    if (searchInput) {
-      searchInput.addEventListener('input', (e) => {
-        this.searchQuery = e.target.value.trim();
-        if (this.currentTab === 'all' || this.currentTab === 'ignored' || this.currentTab === 'discovered') {
-          this.renderApps();
-        }
-      });
-    }
-
-    // Keyboard Shortcuts (Arrow keys, Esc, /, ?, Ctrl+K, q)
-    window.addEventListener('keydown', (e) => {
-      if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
-        if (e.key === 'Escape') {
-          document.activeElement.blur();
-        }
-        return;
-      }
-
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        this.navigateTree(1);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        this.navigateTree(-1);
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        this.setTab(this.navItemKeys[this.selectedNavIdx]);
-      } else if (e.key === 'Escape') {
-        this.closeAllModals();
-      } else if (e.key === '/') {
-        e.preventDefault();
-        searchInput?.focus();
-      } else if (e.key === '?') {
-        e.preventDefault();
-        this.openHelpModal();
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-        e.preventDefault();
-        this.openCommandPalette();
-      } else if (e.key === 'q') {
-        e.preventDefault();
-        this.closeAllModals();
-      }
-    });
-
-    document.querySelectorAll('.modal-backdrop').forEach(modal => {
-      modal.addEventListener('click', (e) => {
-        if (e.target === modal) this.closeModal(modal.id);
-      });
-    });
-  }
-
-  navigateTree(dir) {
-    this.selectedNavIdx = (this.selectedNavIdx + dir + this.navItemKeys.length) % this.navItemKeys.length;
-    const targetTab = this.navItemKeys[this.selectedNavIdx];
-    this.highlightNavItem(targetTab);
-  }
-
-  highlightNavItem(tab) {
-    document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-
-    let elId = 'nav' + tab.charAt(0).toUpperCase() + tab.slice(1);
-    if (tab === 'all') elId = 'navApps';
-
-    const targetEl = document.getElementById(elId);
-    if (targetEl) targetEl.classList.add('active');
-  }
-
-  // =========================================================================
-  // API Calls & Data Fetching
-  // =========================================================================
-  async fetchSystemInfo() {
-    try {
-      const res = await fetch('/api/system-info');
-      if (res.ok) {
-        this.systemInfo = await res.json();
-        const u = document.getElementById('statusUser');
-        if (u) u.innerText = this.systemInfo.user || 'user';
-      }
-    } catch (e) {
-      console.error('Failed system info:', e);
-    }
-  }
-
-  async refreshTopProcesses() {
-    const cpuTable = document.getElementById('topCpuTable');
-    const memTable = document.getElementById('topMemTable');
-    try {
-      const res = await fetch('/api/system/processes');
-      if (!res.ok) throw new Error('Failed to load processes');
-      const data = await res.json();
-
-      if (cpuTable) {
-        if (!data.top_cpu || data.top_cpu.length === 0) {
-          cpuTable.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:16px;">No processes found</td></tr>';
-        } else {
-          cpuTable.innerHTML = data.top_cpu.map(p => `
-            <tr>
-              <td style="font-family:monospace; color:var(--text-muted);">${this.escapeHtml(p.pid)}</td>
-              <td style="font-weight:bold; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${this.escapeHtml(p.command)}">${this.escapeHtml(p.command)}</td>
-              <td style="text-align:right; font-weight:bold; color:var(--c-warning-yellow);">${this.escapeHtml(p.cpu)}%</td>
-              <td style="text-align:right; color:var(--text-muted);">${this.escapeHtml(p.mem)}%</td>
-            </tr>
-          `).join('');
-        }
-      }
-
-      if (memTable) {
-        if (!data.top_mem || data.top_mem.length === 0) {
-          memTable.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:16px;">No processes found</td></tr>';
-        } else {
-          memTable.innerHTML = data.top_mem.map(p => `
-            <tr>
-              <td style="font-family:monospace; color:var(--text-muted);">${this.escapeHtml(p.pid)}</td>
-              <td style="font-weight:bold; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${this.escapeHtml(p.command)}">${this.escapeHtml(p.command)}</td>
-              <td style="text-align:right; color:var(--text-muted);">${this.escapeHtml(p.mem)}%</td>
-              <td style="text-align:right; font-weight:bold; color:var(--c-terminal-green-bright);">${this.escapeHtml(p.rss)}</td>
-            </tr>
-          `).join('');
-        }
-      }
-    } catch (e) {
-      if (cpuTable) cpuTable.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--c-danger-red); padding:12px;">Error: ${this.escapeHtml(e.message)}</td></tr>`;
-      if (memTable) memTable.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--c-danger-red); padding:12px;">Error: ${this.escapeHtml(e.message)}</td></tr>`;
-    }
-  }
-
-  async loadDiskUsageOnDemand() {
-    const btn = document.getElementById('btnScanDisk');
-    const diskEl = document.getElementById('dashDiskUsageStr');
-    const aiEl = document.getElementById('dashAIModelSize');
-    const clEl = document.getElementById('dashCleanerSize');
-
-    if (btn) {
-      btn.textContent = '[ SCANNING... ]';
-      btn.disabled = true;
-    }
-    if (diskEl) diskEl.textContent = 'Analyzing disk space...';
-    if (aiEl) aiEl.textContent = 'Scanning models...';
-    if (clEl) clEl.textContent = 'Calculating junk...';
-
-    try {
-      const [diskRes, storageRes, cleanRes] = await Promise.all([
-        fetch('/api/stats/disk'),
-        fetch('/api/ai/storage'),
-        fetch('/api/cleaner/scan')
-      ]);
-
-      if (diskRes.ok) {
-        const dData = await diskRes.json();
-        const disk = dData.disk;
-        if (disk && diskEl) {
-          diskEl.textContent = `${disk.used_formatted} / ${disk.total_formatted} (${disk.usage_percent}%)`;
-          diskEl.style.color = 'var(--c-warm-beige)';
-          const sub = document.getElementById('dashDiskSub');
-          if (sub) sub.textContent = `Available Free: ${disk.free_formatted || 'N/A'}`;
-        }
-      }
-
-      if (storageRes.ok) {
-        const sData = await storageRes.json();
-        if (aiEl) {
-          aiEl.textContent = sData.total_size_formatted || '0 B';
-          aiEl.style.color = 'var(--c-warm-beige)';
-        }
-      }
-
-      if (cleanRes.ok) {
-        const cData = await cleanRes.json();
-        if (clEl) {
-          clEl.textContent = cData.total_size_formatted || '0 B';
-          clEl.style.color = 'var(--c-warning-yellow)';
-        }
-      }
-
-      this.toast('Storage analysis complete', 'success');
-    } catch (e) {
-      this.toast('Disk scan failed: ' + e.message, 'error');
-    } finally {
-      if (btn) {
-        btn.textContent = '[ RE-SCAN DISK USAGE ]';
-        btn.disabled = false;
-      }
-    }
-  }
-
-  async refreshApps() {
-    try {
-      const res = await fetch('/api/apps');
-      if (res.ok) {
-        const data = await res.json();
-        this.apps = data.apps || [];
-        const activeCount = this.apps.filter(a => !a.ignored).length;
-        const countAll = document.getElementById('countAllApps');
-        const appsBadge = document.getElementById('appsNavBadge');
-        if (countAll) countAll.innerText = activeCount;
-        if (appsBadge) appsBadge.innerText = activeCount;
-        this.updateIgnoredCount();
-        if (this.currentTab === 'all' || this.currentTab === 'ignored') {
-          this.renderApps();
-        }
-      }
-    } catch (e) {
-      this.toast('Error fetching apps', 'error');
-    }
-  }
-
-  async refreshAll() {
-    this.toast('Refreshing system info...', 'info');
-    await this.refreshApps();
-    await this.fetchDiscovered();
-    await this.refreshTopProcesses();
-    this.toast('System refresh complete', 'success');
-  }
-
-  async fetchDiscovered() {
-    try {
-      const res = await fetch('/api/discovered');
-      if (res.ok) {
-        const data = await res.json();
-        this.discoveredApps = data.discovered || [];
-        this.renderDiscoveredBanner();
-        if (this.currentTab === 'discovered') {
-          this.renderApps();
-        }
-      }
-    } catch (e) {
-      console.error('Discovery fetch error:', e);
-    }
-  }
-
-  renderDiscoveredBanner() {
-    const banner = document.getElementById('discoveredBanner');
-    const navItem = document.getElementById('navDiscovered');
-    const countPill = document.getElementById('discoveredCountPill');
-    const navBadge = document.getElementById('pillDiscoveredCount');
-
-    const available = this.getActiveDiscovered();
-
-    if (available.length > 0) {
-      if (banner) banner.style.display = 'block';
-      // Never show unmanaged apps banner on dotfiles view or if dismissed
-      const showBanner = this.currentTab !== 'dotfiles' && !this.bannerDismissed;
-      if (banner) banner.style.display = showBanner ? 'block' : 'none';
-      if (navItem) navItem.style.display = 'flex';
-      if (countPill) countPill.innerText = available.length;
-      if (navBadge) navBadge.innerText = available.length;
-    } else {
-      if (banner) banner.style.display = 'none';
-      if (navItem) navItem.style.display = 'none';
-      if (this.currentTab === 'discovered') this.setTab('all');
-    }
-  }
-
-  getActiveDiscovered() {
-    return this.discoveredApps.filter(item => !item.ignored);
-  }
-
-  updateIgnoredCount() {
-    const count = this.apps.filter(a => a.ignored).length + this.discoveredApps.filter(d => d.ignored).length;
-    const el = document.getElementById('countIgnored');
-    if (el) el.innerText = count;
-  }
-
-  dismissDiscoveredBanner() {
-    this.bannerDismissed = true;
-    const banner = document.getElementById('discoveredBanner');
-    if (banner) banner.style.display = 'none';
-  }
-
-  // =========================================================================
-  // View Navigation Handling
-  // =========================================================================
-  setTab(tab) {
-    this.currentTab = tab;
-    this.highlightNavItem(tab);
-
-    const views = {
-      dashboard: document.getElementById('dashboardView'),
-      cleaner: document.getElementById('cleanerView'),
-      apps: document.getElementById('appsView'),
-      ai: document.getElementById('aiView'),
-      dotfiles: document.getElementById('dotfilesView'),
-      options: document.getElementById('optionsView'),
-      empty: document.getElementById('emptyState')
-    };
-
-    Object.values(views).forEach(v => {
-      if (v) v.style.display = 'none';
-    });
-
-    this.renderSidebarModules();
-
-    if (tab === 'dashboard') {
-      if (views.dashboard) views.dashboard.style.display = 'flex';
-      this.refreshTopProcesses();
-    } else if (tab === 'cleaner') {
-      if (views.cleaner) views.cleaner.style.display = 'flex';
-      this.scanCleaner(false);
-    } else if (tab === 'options') {
-      if (views.options) views.options.style.display = 'flex';
-      this.populateOptionsForm();
-    } else if (tab === 'storage') {
-      if (views.ai) views.ai.style.display = 'flex';
-      this.setAISubTab('storage');
-    } else if (tab === 'ai') {
-      if (views.ai) views.ai.style.display = 'flex';
-      this.loadAIData();
-    } else if (tab === 'dotfiles') {
-      if (views.dotfiles) views.dotfiles.style.display = 'flex';
-      this.fetchDotfilesStatus();
-    } else {
-      // Portable Apps (all, ignored, discovered)
-      if (views.apps) views.apps.style.display = 'flex';
-      this.renderApps();
-    }
-
-    this.renderDiscoveredBanner();
-  }
-
-  setSort(sortVal) {
-    this.currentSort = sortVal;
-    this.refreshApps();
-  }
-
-  getFilteredApps() {
-    if (this.currentTab === 'discovered') {
-      return this.getActiveDiscovered();
-    }
-    if (this.currentTab === 'ignored') {
-      return [
-        ...this.apps.filter(a => a.ignored),
-        ...this.discoveredApps.filter(d => d.ignored)
-      ];
-    }
-    let filtered = this.apps.filter(a => !a.ignored);
-    if (this.searchQuery) {
-      const q = this.searchQuery.toLowerCase();
-      filtered = filtered.filter(a =>
-        a.name.toLowerCase().includes(q) ||
-        (a.display_name && a.display_name.toLowerCase().includes(q)) ||
-        (a.description && a.description.toLowerCase().includes(q))
-      );
-    }
-    return filtered;
-  }
-
-  // =========================================================================
-  // Render Applications Grid (Retro Panel Cards)
-  // =========================================================================
-  renderApps() {
-    const grid = document.getElementById('appsGrid');
-    const emptyState = document.getElementById('emptyState');
-    const list = this.getFilteredApps();
-
-    if (!list || list.length === 0) {
-      if (grid) grid.innerHTML = '';
-      if (emptyState) emptyState.style.display = 'block';
-      return;
-    }
-
-    if (emptyState) emptyState.style.display = 'none';
-
-    if (this.currentTab === 'discovered') {
-      grid.innerHTML = this.discoveredApps.map((item, idx) => {
-        return item.ignored ? '' : this.renderDiscoveredCard(item, idx);
-      }).join('');
-    } else if (this.currentTab === 'ignored') {
-      const ignoredAppsHtml = this.apps.filter(a => a.ignored).map(app => this.renderAppCard(app)).join('');
-      const ignoredDiscoveredHtml = this.discoveredApps.map((item, idx) => {
-        return item.ignored ? this.renderDiscoveredCard(item, idx) : '';
-      }).join('');
-      grid.innerHTML = ignoredAppsHtml + ignoredDiscoveredHtml;
-    } else {
-      grid.innerHTML = list.map(app => this.renderAppCard(app)).join('');
-    }
-  }
-
-  renderDiscoveredCard(item, idx) {
-    return `
-      <div class="retro-panel" id="discovered-card-${idx}">
-        <div class="retro-panel-title">DISCOVERED APP #${idx + 1}</div>
-        <div style="font-size:14px; font-weight:bold; color:var(--c-terminal-green-bright); margin-bottom:4px;">
-          ${this.escapeHtml(item.display_name)}
-        </div>
-        <div style="color:var(--text-muted); font-size:11px; margin-bottom:6px;">
-          Version: ${this.escapeHtml(item.version || '1.0')} | Size: ${item.size_formatted}
-        </div>
-        <div class="terminal-box" style="margin-bottom:8px; max-height:50px;">
-          LOC: ${this.escapeHtml(this.shortenPath(item.install_path || item.archive_path))}
-        </div>
-        <div style="display:flex; gap:6px;">
-          <button class="retro-btn retro-btn-green" onclick="app.addSingleDiscovered(${idx})">Import</button>
-          <button class="retro-btn" onclick="app.reviewDiscovered(${idx})">Review</button>
-          <button class="retro-btn" onclick="app.ignoreDiscovered(${idx})">Ignore</button>
-        </div>
-      </div>
-    `;
-  }
-
-  renderAppCard(app) {
-    const statusDot = app.status_color === 'red' ? '⚠ FAIL' : '● OK';
-
-    return `
-      <div class="retro-panel" id="app-card-${app.id}">
-        <div class="retro-panel-title">${this.escapeHtml(app.display_name).toUpperCase()}</div>
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <span style="font-weight:bold; color:var(--c-terminal-green-bright);">${this.escapeHtml(app.display_name)}</span>
-          <span style="color:${app.status_color === 'red' ? 'var(--c-danger-red)' : 'var(--c-terminal-green)'}; font-size:11px;">${statusDot}</span>
-        </div>
-        <div style="color:var(--text-muted); font-size:11px; margin-bottom:6px;">
-          v${this.escapeHtml(app.version || '1.0.0')} | ${app.size_formatted}
-        </div>
-        <div class="terminal-box" style="margin-bottom:8px; font-size:11px; max-height:60px;">
-          BIN: ${this.escapeHtml(this.shortenPath(app.executable_path))}<br>
-          DIR: ${this.escapeHtml(this.shortenPath(app.install_path))}
-        </div>
-        <div style="display:flex; gap:4px; flex-wrap:wrap;">
-          <button class="retro-btn retro-btn-green" onclick="app.launchApp(${app.id})">Launch</button>
-          <button class="retro-btn" onclick="app.openFolder(${app.id})">Folder</button>
-          <button class="retro-btn" onclick="app.openUpdateModal(${app.id})">Update</button>
-          <button class="retro-btn" onclick="app.openDetailsModal(${app.id})">Config</button>
-          <button class="retro-btn retro-btn-danger" onclick="app.openUninstallModal(${app.id})">Remove</button>
-        </div>
-      </div>
-    `;
-  }
-
-  // =========================================================================
-  // Discovered Actions
-  // =========================================================================
-  async addSingleDiscovered(index) {
-    const item = this.discoveredApps[index];
-    if (!item) return;
-
-    this.toast(`Importing ${item.display_name}...`, 'info');
-    try {
-      const res = await fetch('/api/discovered/add', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(item)
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.toast(`Imported ${data.app.display_name}!`, 'success');
-        await this.refreshApps();
-        await this.fetchDiscovered();
-      } else {
-        this.toast(data.error || 'Import failed', 'error');
-      }
-    } catch (e) {
-      this.toast('Error importing application: ' + e.message, 'error');
-    }
-  }
-
-  async addAllDiscovered() {
-    const available = this.getActiveDiscovered();
-    if (available.length === 0) return;
-
-    this.toast(`Importing ${available.length} applications...`, 'info');
-    let added = 0;
-    for (const item of available) {
-      try {
-        const res = await fetch('/api/discovered/add', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(item)
-        });
-        if (res.ok) added++;
-      } catch (e) {}
-    }
-
-    this.toast(`Successfully imported ${added} applications!`, 'success');
-    await this.refreshApps();
-    await this.fetchDiscovered();
-    this.setTab('all');
-  }
-
-  async ignoreDiscovered(index) {
-    const item = this.discoveredApps[index];
-    if (!item) return;
-    try {
-      const res = await fetch('/api/discovered/ignore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: item.ignore_key, display_name: item.display_name })
-      });
-      if (res.ok) {
-        item.ignored = true;
-        this.renderDiscoveredBanner();
-        this.updateIgnoredCount();
-        this.renderApps();
-        this.toast('Moved to Ignored', 'info');
-      }
-    } catch (e) {
-      this.toast('Error ignoring item: ' + e.message, 'error');
-    }
-  }
-
-  reviewDiscovered(index) {
-    const item = this.discoveredApps[index];
-    if (!item) return;
-
-    if (item.is_tarball_archive && item.archive_path) {
-      this.openInstallWizard();
-      document.getElementById('installArchivePath').value = item.archive_path;
-      this.inspectArchive(item.archive_path);
-    } else {
-      this.openRegisterModal();
-      document.getElementById('regInstallPath').value = item.install_path;
-      document.getElementById('regExecutablePath').value = item.executable_path || '';
-      document.getElementById('regName').value = item.name || '';
-      document.getElementById('regDisplayName').value = item.display_name || '';
-      document.getElementById('regVersion').value = item.version || '1.0.0';
-      document.getElementById('regDescription').value = item.description || '';
-      document.getElementById('regIconPath').value = item.icon_path || '';
-      this.onRegisterDirChanged();
-    }
-  }
-
-  // =========================================================================
-  // Quick Actions: Launch, Open Folder
-  // =========================================================================
-  async launchApp(appId) {
-    try {
-      const res = await fetch(`/api/apps/${appId}/launch`, { method: 'POST' });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.toast('Application launched successfully', 'success');
-      } else {
-        this.toast(data.error || 'Failed to launch application', 'error');
-      }
-    } catch (e) {
-      this.toast('Error launching application', 'error');
-    }
-  }
-
-  async openFolder(appId) {
-    try {
-      const res = await fetch(`/api/apps/${appId}/open-folder`, { method: 'POST' });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.toast('Folder opened in file manager', 'info');
-      } else {
-        this.toast(data.error || 'Failed to open directory', 'error');
-      }
-    } catch (e) {
-      this.toast('Error opening directory', 'error');
-    }
-  }
-
-  // =========================================================================
-  // Install & Register Modals
-  // =========================================================================
-  openInstallWizard() {
-    document.getElementById('installArchivePath').value = '';
-    document.getElementById('inspectionPreviewBox').style.display = 'none';
-    document.getElementById('installDisplayName').value = '';
-    document.getElementById('installSlugName').value = '';
-    document.getElementById('installVersion').value = '';
-    document.getElementById('installDestinationPath').value = '';
-    document.getElementById('installDescription').value = '';
-
-    this.openModal('installModal');
-  }
-
-  async inspectArchive(archivePath) {
-    try {
-      const res = await fetch('/api/apps/inspect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ archive_path: archivePath })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        const box = document.getElementById('inspectionPreviewBox');
-        if (box) box.style.display = 'block';
-        document.getElementById('inspectArchiveSize').innerText = this.formatBytes(data.archive_size_bytes);
-        document.getElementById('inspectFilesCount').innerText = `${data.total_files} files`;
-        document.getElementById('inspectWrapper').innerText = data.has_wrapper_folder ? 'Yes' : 'None';
-        document.getElementById('inspectExecCount').innerText = `${data.executables.length} detected`;
-
-        if (!document.getElementById('installSlugName').value) document.getElementById('installSlugName').value = data.guessed_name;
-        if (!document.getElementById('installDisplayName').value) document.getElementById('installDisplayName').value = data.guessed_display_name;
-        if (!document.getElementById('installVersion').value) document.getElementById('installVersion').value = data.guessed_version;
-        if (!document.getElementById('installDestinationPath').value) document.getElementById('installDestinationPath').value = data.default_install_path;
-      }
-    } catch (e) {
-      this.toast('Error inspecting archive', 'error');
-    }
-  }
-
-  onArchiveSelectedFromBrowser(path) {
-    app.inspectArchive(path);
-  }
-
-  async submitInstall() {
-    const payload = {
-      archive_path: document.getElementById('installArchivePath').value.trim(),
-      name: document.getElementById('installSlugName').value.trim(),
-      display_name: document.getElementById('installDisplayName').value.trim(),
-      version: document.getElementById('installVersion').value.trim() || '1.0.0',
-      description: document.getElementById('installDescription').value.trim(),
-      category: 'Utility',
-      install_path: document.getElementById('installDestinationPath').value.trim(),
-      create_desktop: document.getElementById('installCreateDesktop').checked,
-      create_bin_symlink: document.getElementById('installCreateSymlink').checked,
-      flatten_wrapper: document.getElementById('installFlattenWrapper').checked,
-      terminal: document.getElementById('installTerminal').checked
-    };
-
-    try {
-      const res = await fetch('/api/apps/install', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.toast(`${data.app.display_name} installed successfully!`, 'success');
-        this.closeModal('installModal');
-        await this.refreshApps();
-      } else {
-        this.toast(data.error || 'Installation failed', 'error');
-      }
-    } catch (e) {
-      this.toast('Error during installation', 'error');
-    }
-  }
-
-  openRegisterModal() {
-    document.getElementById('regInstallPath').value = '';
-    document.getElementById('regExecutablePath').value = '';
-    document.getElementById('regName').value = '';
-    document.getElementById('regDisplayName').value = '';
-    document.getElementById('regVersion').value = '1.0.0';
-    document.getElementById('regDescription').value = '';
-    document.getElementById('regIconPath').value = '';
-    this.openModal('registerModal');
-  }
-
-  async onRegisterDirChanged() {
-    const dirPath = document.getElementById('regInstallPath').value.trim();
-    if (!dirPath) return;
-
-    try {
-      const res = await fetch('/api/apps/auto-resolve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: dirPath })
-      });
-      const data = await res.json();
-      if (res.ok && !data.error) {
-        if (data.display_name) document.getElementById('regDisplayName').value = data.display_name;
-        if (data.name) document.getElementById('regName').value = data.name;
-        if (data.version) document.getElementById('regVersion').value = data.version;
-        if (data.executable_path) document.getElementById('regExecutablePath').value = data.executable_path;
-        if (data.icon_path) document.getElementById('regIconPath').value = data.icon_path;
-        this.toast(`Auto-detected ${data.display_name}`, 'success');
-      }
-    } catch (e) {}
-  }
-
-  async submitRegister() {
-    const payload = {
-      name: document.getElementById('regName').value.trim(),
-      display_name: document.getElementById('regDisplayName').value.trim(),
-      install_path: document.getElementById('regInstallPath').value.trim(),
-      executable_path: document.getElementById('regExecutablePath').value.trim(),
-      version: document.getElementById('regVersion').value.trim() || '1.0.0',
-      description: document.getElementById('regDescription').value.trim(),
-      category: 'Utility',
-      icon_path: document.getElementById('regIconPath').value.trim(),
-      create_desktop: document.getElementById('regCreateDesktop').checked,
-      create_bin_symlink: document.getElementById('regCreateSymlink').checked
-    };
-
-    try {
-      const res = await fetch('/api/apps/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.toast(`${data.app.display_name} registered successfully!`, 'success');
-        this.closeModal('registerModal');
-        await this.refreshApps();
-      } else {
-        this.toast(data.error || 'Registration failed', 'error');
-      }
-    } catch (e) {
-      this.toast('Error registering application', 'error');
-    }
-  }
-
-  // =========================================================================
-  // Update & Uninstall
-  // =========================================================================
-  openUpdateModal(appId) {
-    const app = this.apps.find(a => a.id === appId);
-    if (!app) return;
-    this.activeApp = app;
-
-    document.getElementById('updateAppNameHeader').innerText = app.display_name;
-    document.getElementById('updateCurrentName').innerText = app.display_name;
-    document.getElementById('updateCurrentVersion').innerText = `v${app.version}`;
-    document.getElementById('updateCurrentPath').innerText = app.install_path;
-    document.getElementById('updateArchivePath').value = '';
-    document.getElementById('updateNewVersion').value = '';
-
-    this.openModal('updateModal');
-  }
-
-  onUpdateArchiveSelected(path) {
-    const match = path.match(/[-_.]v?(\d+(\.\d+)+)/);
-    if (match) {
-      document.getElementById('updateNewVersion').value = match[1];
-    }
-  }
-
-  async submitUpdate() {
-    if (!this.activeApp) return;
-    const archivePath = document.getElementById('updateArchivePath').value.trim();
-    if (!archivePath) {
-      this.toast('Please specify archive path', 'error');
-      return;
-    }
-
-    const payload = {
-      archive_path: archivePath,
-      version: document.getElementById('updateNewVersion').value.trim() || null,
-      flatten_wrapper: document.getElementById('updateFlattenWrapper').checked
-    };
-
-    try {
-      const res = await fetch(`/api/apps/${this.activeApp.id}/update`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.toast(`${data.app.display_name} updated successfully!`, 'success');
-        this.closeModal('updateModal');
-        await this.refreshApps();
-      } else {
-        this.toast(data.error || 'Update failed', 'error');
-      }
-    } catch (e) {
-      this.toast('Error during update', 'error');
-    }
-  }
-
-  openUninstallModal(appId) {
-    const app = this.apps.find(a => a.id === appId);
-    if (!app) return;
-    this.activeApp = app;
-
-    document.getElementById('uninstallAppName').innerText = app.display_name;
-    document.getElementById('uninstSizeStr').innerText = app.size_formatted;
-    document.getElementById('uninstPathStr').innerText = this.shortenPath(app.install_path);
-    document.getElementById('uninstDesktopStr').innerText = app.desktop_entry_path ? this.shortenPath(app.desktop_entry_path) : 'None';
-    document.getElementById('uninstSymlinkStr').innerText = app.symlink_path ? this.shortenPath(app.symlink_path) : 'None';
-
-    this.openModal('uninstallModal');
-  }
-
-  async submitUninstall() {
-    if (!this.activeApp) return;
-
-    const delFiles = document.getElementById('uninstDeleteFiles').checked;
-    const delDesktop = document.getElementById('uninstDeleteDesktop').checked;
-    const delSymlink = document.getElementById('uninstDeleteSymlink').checked;
-
-    try {
-      const res = await fetch(`/api/apps/${this.activeApp.id}?delete_files=${delFiles}&delete_desktop=${delDesktop}&delete_symlink=${delSymlink}`, {
-        method: 'DELETE'
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.toast(`Uninstalled ${data.app_name}!`, 'success');
-        this.closeModal('uninstallModal');
-        await this.refreshApps();
-      } else {
-        this.toast(data.error || 'Uninstall failed', 'error');
-      }
-    } catch (e) {
-      this.toast('Error during uninstall', 'error');
-    }
-  }
-
-  // =========================================================================
-  // Config Modal
-  // =========================================================================
-  openDetailsModal(appId) {
-    const app = this.apps.find(a => a.id === appId);
-    if (!app) return;
-    this.activeApp = app;
-
-    document.getElementById('editDisplayName').value = app.display_name;
-    document.getElementById('editVersion').value = app.version;
-    document.getElementById('editInstallPath').value = app.install_path;
-    document.getElementById('editExecutablePath').value = app.executable_path;
-    document.getElementById('editIconPath').value = app.icon_path || '';
-    document.getElementById('editTerminal').checked = Boolean(app.terminal);
-    document.getElementById('editNotes').value = app.notes || '';
-
-    this.openModal('detailsModal');
-  }
-
-  async saveAppEdit() {
-    if (!this.activeApp) return;
-    const payload = {
-      display_name: document.getElementById('editDisplayName').value.trim(),
-      version: document.getElementById('editVersion').value.trim(),
-      category: 'Utility',
-      executable_path: document.getElementById('editExecutablePath').value.trim(),
-      icon_path: document.getElementById('editIconPath').value.trim(),
-      terminal: document.getElementById('editTerminal').checked,
-      notes: document.getElementById('editNotes').value.trim()
-    };
-
-    try {
-      const res = await fetch(`/api/apps/${this.activeApp.id}/edit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.toast('Settings saved', 'success');
-        this.closeModal('detailsModal');
-        await this.refreshApps();
-      }
-    } catch (e) {
-      this.toast('Error saving changes', 'error');
-    }
-  }
-
-  async toggleShortcut(type) {
-    if (!this.activeApp) return;
-    const isCurrentlyActive = type === 'desktop' ? Boolean(this.activeApp.desktop_entry_path) : Boolean(this.activeApp.symlink_path);
-
-    try {
-      const res = await fetch(`/api/apps/${this.activeApp.id}/toggle-shortcut`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, enable: !isCurrentlyActive })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.activeApp = data.app;
-        this.toast('Shortcut updated', 'success');
-        await this.refreshApps();
-      }
-    } catch (e) {
-      this.toast('Error toggling shortcut', 'error');
-    }
-  }
-
-  // =========================================================================
-  // Clean Master Views
-  // =========================================================================
-  async scanCleaner(force = false) {
-    const rescanBtn = document.getElementById('cleanerRescanBtn');
-    if (rescanBtn) rescanBtn.innerText = 'Scanning...';
-
-    try {
-      const res = await fetch('/api/cleaner/scan');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      this.cleanerData = data;
-
-      const badge = document.getElementById('cleanerTotalBadge');
-      if (badge) badge.textContent = data.total_size_formatted || '0 B';
-
-      const heroDesc = document.getElementById('cleanerHeroDesc');
-      if (heroDesc) {
-        heroDesc.textContent = `Found ${data.total_size_formatted} reclaimable junk across ${data.targets.length} targets.`;
-      }
-
-      if (this.selectedCleanerTargets.size === 0 || force) {
-        this.selectedCleanerTargets.clear();
-        for (const t of data.targets) {
-          if (t.default_checked && t.safe_to_clean) {
-            this.selectedCleanerTargets.add(t.id);
-          }
-        }
-      }
-
-      this.renderCleaner();
-      this.updateCleanerSelectionMetrics();
-    } catch (e) {
-      console.error('Scan error:', e);
-    } finally {
-      if (rescanBtn) rescanBtn.innerText = '[ R ] RE-SCAN';
-    }
-  }
-
-  updateCleanerSelectionMetrics() {
-    if (!this.cleanerData || !this.cleanerData.targets) return;
-    let selectedBytes = 0;
-    for (const t of this.cleanerData.targets) {
-      if (this.selectedCleanerTargets.has(t.id)) {
-        selectedBytes += t.size_bytes || 0;
-      }
-    }
-    const sizeSpan = document.getElementById('cleanSelectedSizeStr');
-    if (sizeSpan) sizeSpan.textContent = this.formatBytes(selectedBytes);
-  }
-
-  toggleCleanerTarget(targetId) {
-    if (this.selectedCleanerTargets.has(targetId)) {
-      this.selectedCleanerTargets.delete(targetId);
-    } else {
-      this.selectedCleanerTargets.add(targetId);
-    }
-    this.updateCleanerSelectionMetrics();
-  }
-
-  toggleSelectAllCleaner() {
-    if (!this.cleanerData || !this.cleanerData.targets) return;
-    const allSelected = this.cleanerData.targets.every(t => this.selectedCleanerTargets.has(t.id));
-    if (allSelected) {
-      this.selectedCleanerTargets.clear();
-    } else {
-      for (const t of this.cleanerData.targets) {
-        if (t.safe_to_clean) this.selectedCleanerTargets.add(t.id);
-      }
-    }
-    this.renderCleaner();
-    this.updateCleanerSelectionMetrics();
-  }
-
-  renderCleaner() {
-    const container = document.getElementById('cleanerSections');
-    if (!container) return;
-
-    if (!this.cleanerData || !this.cleanerData.targets || this.cleanerData.targets.length === 0) {
-      container.innerHTML = `
-        <div class="terminal-box" style="padding:16px; text-align:center;">
-          <div style="color:var(--c-terminal-green-bright); font-size:14px; font-weight:bold;">NO CACHES FOUND</div>
-          <div style="color:var(--text-muted);">System is completely clean.</div>
-        </div>
-      `;
-      return;
-    }
-
-    const totalFormatted = this.cleanerData.total_size_formatted || '0 B';
-
-    container.innerHTML = `
-      <div class="retro-panel" style="margin-top:0;">
-        <div class="retro-panel-title">FOUND RECLAIMABLE CACHES</div>
-        <table class="retro-table">
-          <thead>
-            <tr>
-              <th style="width:24px;">[X]</th>
-              <th>CACHE NAME</th>
-              <th>CATEGORY</th>
-              <th>SIZE</th>
-              <th>FILES</th>
-              <th>LOCATION</th>
-              <th style="width:80px;">ACTION</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${this.cleanerData.targets.map(t => {
-              const checked = this.selectedCleanerTargets.has(t.id);
-              return `
-                <tr class="${checked ? 'selected' : ''}">
-                  <td><input type="checkbox" ${checked ? 'checked' : ''} onchange="app.toggleCleanerTarget('${t.id}')"></td>
-                  <td><strong style="color:var(--c-terminal-green-bright);">${this.escapeHtml(t.name)}</strong></td>
-                  <td>${this.escapeHtml(t.category)}</td>
-                  <td><strong style="color:var(--c-warning-yellow);">${t.size_formatted}</strong></td>
-                  <td>${t.file_count}</td>
-                  <td style="font-size:11px; color:var(--text-muted);">${this.escapeHtml(this.shortenPath(t.path))}</td>
-                  <td><button class="retro-btn" onclick="app.cleanSingleTarget('${t.id}')">Clean</button></td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
-        <div style="margin-top:10px; padding-top:8px; border-top:1px dashed var(--c-shadow); display:flex; justify-content:space-between; align-items:center;">
-          <div><strong style="color:var(--c-warning-yellow);">TOTAL RECLAIMABLE: ${totalFormatted}</strong></div>
-          <div style="display:flex; gap:8px;">
-            <button class="retro-btn retro-btn-green" onclick="app.cleanSelectedCaches()">[ C ] CLEAN SELECTED</button>
-            <button class="retro-btn" onclick="app.scanCleaner(true)">[ V ] PREVIEW / RESCAN</button>
-            <button class="retro-btn" onclick="app.setTab('dashboard')">[ Q ] CANCEL</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  async cleanSelectedCaches() {
-    if (this.selectedCleanerTargets.size === 0) {
-      this.toast('No caches selected.', 'info');
-      return;
-    }
-
-    const targetsToClean = Array.from(this.selectedCleanerTargets);
-    const allTargets = this.cleanerData?.targets || [];
-    const sudoTargets = allTargets.filter(t => targetsToClean.includes(t.id) && t.needs_sudo);
-    const userTargets = allTargets.filter(t => targetsToClean.includes(t.id) && !t.needs_sudo);
-
-    let userFreedStr = '';
-    if (userTargets.length > 0) {
-      try {
-        const res = await fetch('/api/cleaner/clean', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targets: userTargets.map(t => t.id) })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          userFreedStr = data.freed_formatted || '0 B';
-        }
-      } catch (e) {}
-    }
-
-    if (sudoTargets.length > 0) {
-      this.showSudoCommandModal(sudoTargets, userFreedStr);
-    } else {
-      if (userFreedStr) this.toast(`Clean complete! Freed ${userFreedStr}`, 'success');
-      await this.scanCleaner(true);
-    }
-  }
-
-  async cleanSingleTarget(targetId) {
-    const target = (this.cleanerData?.targets || []).find(t => t.id === targetId);
-    if (target && target.needs_sudo) {
-      this.showSudoCommandModal([target]);
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/cleaner/clean', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targets: [targetId] })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        this.toast(`Cleaned ${data.freed_formatted || '0 B'}`, 'success');
-        await this.scanCleaner(true);
-      }
-    } catch (e) {
-      this.toast('Clean failed', 'error');
-    }
-  }
-
-  showSudoCommandModal(sudoTargets, userFreedNotice = '') {
-    const desc = document.getElementById('sudoCommandDesc');
-    const codeEl = document.getElementById('sudoCommandCode');
-    const noticeEl = document.getElementById('sudoNonRootCleanNotice');
-
-    const names = sudoTargets.map(t => t.name || t.id).join(', ');
-    if (desc) desc.innerText = `Root privileges required to clean: ${names}`;
-
-    const commands = sudoTargets.map(t => t.sudo_command || `sudo rm -rf '${t.path}'/*`);
-    if (codeEl) codeEl.textContent = Array.from(new Set(commands)).join(' && ');
-
-    if (noticeEl) {
-      if (userFreedNotice) {
-        noticeEl.style.display = 'block';
-        noticeEl.innerText = `User caches cleaned successfully (freed ${userFreedNotice}).`;
-      } else {
-        noticeEl.style.display = 'none';
-      }
-    }
-    this.openModal('sudoCommandModal');
-  }
-
-  copySudoCommand() {
-    const codeEl = document.getElementById('sudoCommandCode');
-    if (codeEl && codeEl.textContent) {
-      navigator.clipboard.writeText(codeEl.textContent).then(() => {
-        this.toast('Command copied to clipboard!', 'success');
-      });
-    }
-  }
-
-  async completeSudoCommandClean() {
-    this.closeModal('sudoCommandModal');
-    await this.scanCleaner(true);
-  }
-
-  // =========================================================================
-  // AI Tooling & Skills Manager
-  // =========================================================================
-  setAISubTab(subTab) {
-    this.aiSubTab = subTab;
-    const tabSkills = document.getElementById('aiTabSkills');
-    const tabStorage = document.getElementById('aiTabStorage');
-    const secSkills = document.getElementById('aiSkillsSection');
-    const secStorage = document.getElementById('aiStorageSection');
-
-    if (tabSkills) tabSkills.classList.toggle('pressed', subTab === 'skills');
-    if (tabStorage) tabStorage.classList.toggle('pressed', subTab === 'storage');
-
-    if (subTab === 'skills') {
-      if (secSkills) secSkills.style.display = 'block';
-      if (secStorage) secStorage.style.display = 'none';
-      if (this.aiSkills.length === 0) this.fetchAISkills();
-    } else {
-      if (secSkills) secSkills.style.display = 'none';
-      if (secStorage) secStorage.style.display = 'block';
-      this.fetchAIStorage(false);
-    }
-  }
-
-  async loadAIData() {
-    await Promise.all([this.fetchAISkills(), this.fetchAIStorage(false)]);
-  }
-
-  async rescanAI() {
-    this.toast('Scanning AI skills and storage...', 'info');
-    await Promise.all([this.fetchAISkills(), this.fetchAIStorage(true)]);
-    this.toast('AI scan refreshed', 'success');
-  }
-
-  async fetchAISkills() {
-    try {
-      const res = await fetch('/api/ai/skills');
-      if (res.ok) {
-        const data = await res.json();
-        this.aiSkills = data.skills || [];
-        this.aiCategories = data.categories || [];
-        const rootInput = document.getElementById('aiSkillsRoot');
-        if (rootInput && document.activeElement !== rootInput) rootInput.value = data.skills_root || '';
-
-        const badge = document.getElementById('aiSkillsBadge');
-        const countPill = document.getElementById('aiSkillsCount');
-        const activeCount = this.aiSkills.filter(s => s.active).length;
-        if (badge) badge.textContent = `${activeCount}/${this.aiSkills.length}`;
-        if (countPill) countPill.textContent = `${activeCount}/${this.aiSkills.length}`;
-
-        this.populateAICategories();
-        this.renderAISkills();
-      }
-    } catch (e) {}
-  }
-
-  populateAICategories() {
-    const select = document.getElementById('aiCategoryFilter');
-    if (!select) return;
-    let html = '<option value="all">All Categories</option>';
-    this.aiCategories.forEach(cat => {
-      html += `<option value="${this.escapeHtml(cat)}">${this.escapeHtml(cat)}</option>`;
-    });
-    select.innerHTML = html;
-  }
-
-  async saveAISkillsRoot() {
-    const skillsRoot = document.getElementById('aiSkillsRoot')?.value.trim();
-    if (!skillsRoot) return this.toast('Enter a skills-library path', 'error');
-    try {
-      const res = await fetch('/api/ai/skills/source', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ skills_root: skillsRoot })
-      });
-      const data = await res.json();
-      if (!res.ok) return this.toast(data.error || 'Could not use that path', 'error');
-      this.toast('Skills library configured', 'success');
-      await this.fetchAISkills();
-    } catch (e) { this.toast('Could not configure skills library', 'error'); }
-  }
-
-  filterSkills(query) {
-    this.aiSkillSearchQuery = (query || '').toLowerCase().trim();
-    this.renderAISkills();
-  }
-
-  filterSkillCategory(cat) {
-    this.aiFilterCategory = cat || 'all';
-    this.renderAISkills();
-  }
-
-  getFilteredSkills() {
-    return this.aiSkills.filter(s => {
-      if (this.aiFilterCategory !== 'all' && s.category !== this.aiFilterCategory) return false;
-      if (this.aiSkillSearchQuery) {
-        const text = `${s.name} ${s.category} ${s.description}`.toLowerCase();
-        if (!text.includes(this.aiSkillSearchQuery)) return false;
-      }
-      return true;
-    });
-  }
-
-  renderAISkills() {
-    const container = document.getElementById('aiSkillsGrid');
-    if (!container) return;
-
-    const filtered = this.getFilteredSkills();
-
-    if (filtered.length === 0) {
-      container.innerHTML = `<div class="terminal-box" style="padding:16px;">No skills match filter.</div>`;
-      return;
-    }
-
-    const groups = {};
-    filtered.forEach(s => {
-      const cat = (s.category || 'GENERAL').toUpperCase();
-      if (!groups[cat]) groups[cat] = [];
-      groups[cat].push(s);
-    });
-
-    let html = '';
-    for (const [catName, skillList] of Object.entries(groups)) {
-      html += `
-        <div class="retro-panel" style="margin-top:0; margin-bottom:10px;">
-          <div class="retro-panel-title">${this.escapeHtml(catName)}</div>
-          <div class="ai-skill-card-grid">
-            ${skillList.map(skill => {
-              const description = skill.description || 'No description provided.';
-              return `
-                <div class="ai-skill-card ${skill.active ? 'active' : ''}" role="button" tabindex="0"
-                     onclick="if(event.target.tagName !== 'BUTTON') app.toggleSkill('${this.escapeHtml(skill.key)}', ${!skill.active})">
-                  <strong class="ai-skill-card-name" title="${this.escapeHtml(description)}">${this.escapeHtml(skill.display_name || skill.name)}</strong>
-                  <span class="ai-skill-tooltip" role="tooltip">${this.escapeHtml(description)}</span>
-                  <div class="ai-skill-card-footer">
-                    <span class="ai-skill-card-status">${skill.active ? '● ACTIVE' : '○ INACTIVE'}</span>
-                    <button class="retro-btn ${skill.active ? '' : 'retro-btn-green'}" onclick="event.stopPropagation(); app.toggleSkill('${this.escapeHtml(skill.key)}', ${!skill.active})">
-                      ${skill.active ? 'DISABLE' : 'ENABLE'}
-                    </button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-      `;
-    }
-
-    container.innerHTML = html;
-  }
-
-  async toggleSkill(skillKey, active) {
-    try {
-      const res = await fetch('/api/ai/skills/toggle', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: skillKey, active })
-      });
-      if (res.ok) {
-        this.toast(`${active ? 'Activated' : 'Deactivated'} ${skillKey}`, 'success');
-        await this.fetchAISkills();
-      }
-    } catch (e) {
-      this.toast('Toggle failed', 'error');
-    }
-  }
-
-  async bulkToggleCurrentCategory(active) {
-    const cat = this.aiFilterCategory;
-
-    if (cat === 'all') {
-      for (const c of this.aiCategories) {
-        await fetch('/api/ai/skills/toggle', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ category: c, active })
-        });
-      }
-    } else {
-      await fetch('/api/ai/skills/toggle', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ category: cat, active })
-      });
-    }
-    this.toast(`Updated skills`, 'success');
-    await this.fetchAISkills();
-  }
-
-  async fetchAIStorage(force) {
-    try {
-      const res = await fetch('/api/ai/storage');
-      if (res.ok) {
-        const data = await res.json();
-        this.aiStorage = data;
-        const total = data.total_size_formatted || '0 B';
-        const badge = document.getElementById('aiStorageTotal');
-        if (badge) badge.textContent = total;
-        this.renderAIStorage();
-      }
-    } catch (e) {}
-  }
-
-  renderAIStorage() {
-    const modelsList = document.getElementById('aiModelsList');
-    const workspacesList = document.getElementById('aiWorkspacesList');
-    const models = this.aiStorage.models || [];
-    const workspaces = this.aiStorage.workspaces || [];
-
-    if (modelsList) {
-      if (models.length === 0) {
-        modelsList.innerHTML = `<div style="padding:8px; color:var(--text-muted);">No local models detected.</div>`;
-      } else {
-        modelsList.innerHTML = `
-          <table class="retro-table">
-            <thead>
-              <tr><th>SOURCE</th><th>MODEL NAME</th><th>SIZE</th><th>ACTION</th></tr>
-            </thead>
-            <tbody>
-              ${models.map(m => `
-                <tr>
-                  <td><strong>${this.escapeHtml(m.source)}</strong></td>
-                  <td>${this.escapeHtml(m.name)}</td>
-                  <td><strong style="color:var(--c-warning-yellow);">${m.size_formatted}</strong></td>
-                  <td><button class="retro-btn retro-btn-danger" onclick="app.deleteAIModel('${this.escapeHtml(m.id)}', '${this.escapeHtml(m.name)}')">Delete</button></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        `;
-      }
-    }
-
-    if (workspacesList) {
-      if (workspaces.length === 0) {
-        workspacesList.innerHTML = `<div style="padding:8px; color:var(--text-muted);">No workspaces detected.</div>`;
-      } else {
-        workspacesList.innerHTML = `
-          <table class="retro-table">
-            <thead>
-              <tr><th>TARGET</th><th>SIZE</th><th>FILES</th><th>ACTION</th></tr>
-            </thead>
-            <tbody>
-              ${workspaces.map(w => `
-                <tr>
-                  <td><strong>${this.escapeHtml(w.name)}</strong></td>
-                  <td><strong style="color:var(--c-warning-yellow);">${w.size_formatted}</strong></td>
-                  <td>${w.file_count}</td>
-                  <td><button class="retro-btn" onclick="app.cleanAIWorkspace('${this.escapeHtml(w.id)}', '${this.escapeHtml(w.name)}')">Clean Logs</button></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        `;
-      }
-    }
-  }
-
-  async deleteAIModel(modelId, modelName) {
-    if (!confirm(`Delete model "${modelName}"?`)) return;
-    try {
-      const res = await fetch('/api/ai/storage/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model_id: modelId })
-      });
-      if (res.ok) {
-        this.toast(`Deleted ${modelName}`, 'success');
-        await this.fetchAIStorage(true);
-      }
-    } catch (e) {}
-  }
-
-  async cleanAIWorkspace(workspaceId, workspaceName) {
-    if (!confirm(`Clean logs for "${workspaceName}"?`)) return;
-    try {
-      const res = await fetch('/api/ai/storage/clean', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspace_id: workspaceId })
-      });
-      if (res.ok) {
-        this.toast(`Cleaned ${workspaceName}`, 'success');
-        await this.fetchAIStorage(true);
-      }
-    } catch (e) {}
-  }
-
-  // =========================================================================
-  // Dotfiles Manager (GNU Stow & Git Rebuilt)
-  // =========================================================================
-  async fetchDotfilesStatus(showToast = false) {
-    try {
-      const input = document.getElementById('dotfilesRepoInput');
-      const customPath = input && input.value.trim() ? input.value.trim() : '';
-      const url = customPath ? `/api/dotfiles/status?path=${encodeURIComponent(customPath)}` : '/api/dotfiles/status';
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        this.dotfilesData = data;
-        this.renderDotfiles();
-        if (showToast) this.toast('Dotfiles refreshed', 'success');
-      }
-    } catch (e) {
-      if (showToast) this.toast(`Refresh failed: ${e.message}`, 'error');
-    }
-  }
-
-  browseDotfilesDir() {
-    this.openFileBrowser('dir', 'dotfilesRepoInput', (selected) => {
-      if (selected) {
-        this.saveDotfilesPath(selected);
-      }
-    });
-  }
-
-  async saveDotfilesPath(explicitPath = null) {
-    const input = document.getElementById('dotfilesRepoInput');
-    const path = explicitPath || (input ? input.value.trim() : '');
-    if (!path) {
-      this.toast('Please enter or select a directory path', 'info');
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/dotfiles/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repo_path: path, persist: true })
-      });
-      const data = await res.json();
-      if (data.success) {
-        this.toast(`Dotfiles path set to ${data.repo_path}`, 'success');
-        await this.fetchDotfilesStatus(false);
-      } else {
-        this.toast(data.error || 'Failed to update dotfiles path', 'error');
-      }
-    } catch (e) {
-      this.toast(`Failed to save path: ${e.message}`, 'error');
-    }
-  }
-
-  getStowFlags() {
-    return {
-      simulate: !!document.getElementById('chkStowSimulate')?.checked,
-      adopt: !!document.getElementById('chkStowAdopt')?.checked,
-      no_folding: !!document.getElementById('chkStowNoFolding')?.checked,
-      dotfiles_flag: !!document.getElementById('chkStowDotfilesFlag')?.checked
-    };
-  }
-
-  async runStow(action, packageName = null, customFlags = {}) {
-    const consoleElem = document.getElementById('dotfilesOutputConsole');
-    const badgeElem = document.getElementById('dotfilesOutputBadge');
-
-    const flags = Object.assign(this.getStowFlags(), customFlags);
-    const targetLabel = packageName && packageName !== '__all__' ? packageName : 'ALL PACKAGES';
-
-    if (badgeElem) {
-      badgeElem.textContent = 'Running...';
-      badgeElem.style.color = 'var(--c-warning-yellow)';
-    }
-    if (consoleElem) {
-      const header = `\n>>> [STOW ${action.toUpperCase()}] Target: ${targetLabel} | Flags: ${JSON.stringify(flags)}\n`;
-      consoleElem.textContent = header;
-    }
-
-    try {
-      const res = await fetch('/api/dotfiles/stow', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action,
-          package: packageName,
-          ...flags
-        })
-      });
-      const data = await res.json();
-
-      const logText = (data.command ? `CMD: ${data.command}\n\n` : '') +
-                      (data.output || (data.success ? 'Success.' : 'Failed.')) +
-                      (data.error ? `\nERROR: ${data.error}` : '');
-
-      if (consoleElem) consoleElem.textContent = logText;
-      if (badgeElem) {
-        badgeElem.textContent = data.success ? 'Success' : 'Failed';
-        badgeElem.style.color = data.success ? 'var(--c-terminal-green-bright)' : 'var(--c-alert-red)';
-      }
-
-      this.toast(`Stow ${action}: ${data.success ? 'Completed' : 'Failed'}`, data.success ? 'success' : 'error');
-      await this.fetchDotfilesStatus(false);
-    } catch (e) {
-      if (consoleElem) consoleElem.textContent = `Error executing stow: ${e.message}`;
-      if (badgeElem) {
-        badgeElem.textContent = 'Error';
-        badgeElem.style.color = 'var(--c-alert-red)';
-      }
-      this.toast(`Error: ${e.message}`, 'error');
-    }
-  }
-
-  async runGit(action) {
-    const consoleElem = document.getElementById('dotfilesOutputConsole');
-    const badgeElem = document.getElementById('dotfilesOutputBadge');
-    const msgInput = document.getElementById('dotfilesCommitMsg');
-    const chkForce = document.getElementById('chkGitForce');
-
-    const message = msgInput ? msgInput.value.trim() : '';
-    const force = !!(chkForce && chkForce.checked);
-
-    if ((action === 'commit' || action === 'commit_push') && !message) {
-      this.toast('Commit message required', 'warn');
-      if (msgInput) msgInput.focus();
-      return;
-    }
-
-    if (action === 'pull_overwrite' || action === 'force_pull') {
-      if (!confirm('WARNING: Force Pull & Overwrite will discard all local changes and reset your dotfiles repository to match remote exactly. Proceed?')) {
-        return;
-      }
-    }
-
-    if (badgeElem) {
-      badgeElem.textContent = 'Git ' + action + '...';
-      badgeElem.style.color = 'var(--c-warning-yellow)';
-    }
-    if (consoleElem) {
-      consoleElem.textContent = `\n>>> [GIT ${action.toUpperCase()}] Force: ${force}\n`;
-    }
-
-    try {
-      const res = await fetch('/api/dotfiles/git', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, message, force })
-      });
-      const data = await res.json();
-
-      const logText = (data.command ? `CMD: ${data.command}\n\n` : '') +
-                      (data.output || (data.success ? 'Success.' : 'Failed.')) +
-                      (data.error ? `\nERROR: ${data.error}` : '');
-
-      if (consoleElem) consoleElem.textContent = logText;
-      if (badgeElem) {
-        badgeElem.textContent = data.success ? 'Success' : 'Failed';
-        badgeElem.style.color = data.success ? 'var(--c-terminal-green-bright)' : 'var(--c-alert-red)';
-      }
-
-      if (data.success && (action === 'commit' || action === 'commit_push')) {
-        if (msgInput) msgInput.value = '';
-      }
-
-      this.toast(`Git ${action}: ${data.success ? 'Done' : 'Error'}`, data.success ? 'success' : 'error');
-      await this.fetchDotfilesStatus(false);
-    } catch (e) {
-      if (consoleElem) consoleElem.textContent = `Git error: ${e.message}`;
-      if (badgeElem) {
-        badgeElem.textContent = 'Error';
-        badgeElem.style.color = 'var(--c-alert-red)';
-      }
-      this.toast(`Git error: ${e.message}`, 'error');
-    }
-  }
-
-  async runDotfilesRun(command, message = null, packageName = null) {
-    const consoleElem = document.getElementById('dotfilesOutputConsole');
-    const badgeElem = document.getElementById('dotfilesOutputBadge');
-
-    if (badgeElem) {
-      badgeElem.textContent = 'Running ' + command + '...';
-      badgeElem.style.color = 'var(--c-warning-yellow)';
-    }
-    if (consoleElem) {
-      consoleElem.textContent = `\n>>> [COMMAND ${command.toUpperCase()}]\n`;
-    }
-
-    try {
-      const res = await fetch('/api/dotfiles/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command, message, package: packageName })
-      });
-      const data = await res.json();
-
-      const logText = (data.command ? `CMD: ${data.command}\n\n` : '') +
-                      (data.output || (data.success ? 'Success.' : 'Failed.')) +
-                      (data.error ? `\nERROR: ${data.error}` : '');
-
-      if (consoleElem) consoleElem.textContent = logText;
-      if (badgeElem) {
-        badgeElem.textContent = data.success ? 'Success' : 'Failed';
-        badgeElem.style.color = data.success ? 'var(--c-terminal-green-bright)' : 'var(--c-alert-red)';
-      }
-
-      this.toast(`Command ${command}: ${data.success ? 'Done' : 'Error'}`, data.success ? 'success' : 'error');
-      await this.fetchDotfilesStatus(false);
-    } catch (e) {
-      if (consoleElem) consoleElem.textContent = `Command error: ${e.message}`;
-      if (badgeElem) {
-        badgeElem.textContent = 'Error';
-        badgeElem.style.color = 'var(--c-alert-red)';
-      }
-      this.toast(`Command error: ${e.message}`, 'error');
-    }
-  }
-
-  async runDotfilesCommand(command, message = null, packageName = null) {
-    if (command === 'stow' || command === 'unstow' || command === 'restow') {
-      return this.runStow(command, packageName);
-    }
-    if (command === 'check') {
-      return this.runStow('stow', packageName, { simulate: true });
-    }
-    if (command === 'apply') {
-      return this.runStow('stow', packageName);
-    }
-    if (command === 'save') {
-      const msgInput = document.getElementById('dotfilesCommitMsg');
-      if (message && msgInput) msgInput.value = message;
-      return this.runGit('commit_push');
-    }
-    if (command === 'update') {
-      return this.runGit('pull');
-    }
-    const gitActions = ['commit', 'commit_push', 'diff', 'fetch', 'force_pull', 'init', 'log', 'pull', 'pull_overwrite', 'push', 'rebase', 'status'];
-    if (gitActions.includes(command)) {
-      return this.runGit(command, message);
-    }
-    return this.runDotfilesRun(command, message, packageName);
-  }
-
-  saveDotfiles() {
-    const input = document.getElementById('dotfilesCommitMsg');
-    const msg = input ? input.value.trim() : '';
-    if (!msg) {
-      this.toast('Enter commit message', 'info');
-      return;
-    }
-    this.runGit('commit_push');
-  }
-
-  clearDotfilesConsole() {
-    const consoleElem = document.getElementById('dotfilesOutputConsole');
-    const badgeElem = document.getElementById('dotfilesOutputBadge');
-    if (consoleElem) consoleElem.textContent = 'Ready.';
-    if (badgeElem) {
-      badgeElem.textContent = 'Ready';
-      badgeElem.style.color = 'var(--c-terminal-green)';
-    }
-  }
-
-  setDotfilesFilter(filter) {
-    this.dotfilesFilter = filter;
-    this.renderDotfiles();
-  }
-
-  filterDotfilesPackages() {
-    const searchInput = document.getElementById('dotfilesPkgSearch');
-    this.dotfilesSearch = searchInput ? searchInput.value.toLowerCase().trim() : '';
-    this.renderDotfiles();
-  }
-
-  togglePkgFiles(pkgName) {
-    this.expandedPkgFiles[pkgName] = !this.expandedPkgFiles[pkgName];
-    this.renderDotfiles();
-  }
-
-  renderDotfiles() {
-    const d = this.dotfilesData;
-    if (!d) return;
-
-    const repoInput = document.getElementById('dotfilesRepoInput');
-    const targetSpan = document.getElementById('dotfilesTargetDir');
-    const stowBadge = document.getElementById('dotfilesStowBadge');
-    const gitBadge = document.getElementById('dotfilesGitBadge');
-    const heroStatus = document.getElementById('dotfilesHeroStatus');
-
-    // Header updates
-    if (repoInput && (!document.activeElement || document.activeElement !== repoInput)) {
-      repoInput.value = d.repo_path || '';
-    }
-    if (targetSpan) targetSpan.textContent = d.target_dir || '~';
-
-    if (stowBadge) {
-      stowBadge.textContent = d.stow_installed ? 'INSTALLED' : 'NOT FOUND';
-      stowBadge.style.color = d.stow_installed ? 'var(--c-terminal-green-bright)' : 'var(--c-alert-red)';
-    }
-
-    if (heroStatus) {
-      if (!d.exists) {
-        heroStatus.textContent = 'Directory Not Found';
-        heroStatus.style.color = 'var(--c-alert-red)';
-      } else {
-        heroStatus.textContent = 'Ready';
-        heroStatus.style.color = 'var(--c-terminal-green-bright)';
-      }
-    }
-
-    // Git Status Panel
-    const git = d.git || {};
-    const branchElem = document.getElementById('dotfilesGitBranch');
-    const aheadElem = document.getElementById('dotfilesGitAhead');
-    const behindElem = document.getElementById('dotfilesGitBehind');
-    const modElem = document.getElementById('dotfilesGitModified');
-    const untrackedElem = document.getElementById('dotfilesGitUntracked');
-    const lastCommitElem = document.getElementById('dotfilesGitLastCommit');
-
-    if (gitBadge) {
-      if (!git.is_git) {
-        gitBadge.textContent = 'NO GIT';
-        gitBadge.style.color = 'var(--text-muted)';
-      } else if (git.clean) {
-        gitBadge.textContent = 'CLEAN';
-        gitBadge.style.color = 'var(--c-terminal-green-bright)';
-      } else {
-        const total = (git.modified_files || 0) + (git.untracked_files || 0);
-        gitBadge.textContent = `${total} CHANGED`;
-        gitBadge.style.color = 'var(--c-warning-yellow)';
-      }
-    }
-
-    if (branchElem) branchElem.textContent = git.branch || (git.is_git ? 'detached' : 'None');
-    if (aheadElem) aheadElem.textContent = git.ahead || 0;
-    if (behindElem) behindElem.textContent = git.behind || 0;
-    if (modElem) modElem.textContent = git.modified_files || 0;
-    if (untrackedElem) untrackedElem.textContent = git.untracked_files || 0;
-    if (lastCommitElem) {
-      lastCommitElem.textContent = git.last_commit ? `Last: ${git.last_commit}` : (git.is_git ? 'No commits' : 'Not a Git repo');
-    }
-
-    // Packages List
-    const pkgsList = document.getElementById('dotfilesPackagesList');
-    const pkgCount = document.getElementById('dotfilesPkgCount');
-    const stowedSummary = document.getElementById('dotfilesStowedSummary');
-
-    const packages = d.packages || [];
-    if (pkgCount) pkgCount.textContent = packages.length;
-
-    let stowedCount = 0;
-    packages.forEach(p => {
-      if (p.stowed || p.status === 'stowed') stowedCount++;
-    });
-    if (stowedSummary) stowedSummary.textContent = `${stowedCount}/${packages.length} Stowed`;
-
-    if (!pkgsList) return;
-
-    if (!d.exists) {
-      pkgsList.innerHTML = `<div style="padding:12px; color:var(--c-alert-red); text-align:center;">Directory ${this.escapeHtml(d.repo_path)} does not exist. Set valid path above.</div>`;
-      return;
-    }
-
-    if (packages.length === 0) {
-      pkgsList.innerHTML = `<div style="padding:12px; color:var(--text-muted); text-align:center;">No stow packages found in ${this.escapeHtml(d.repo_path)}.<br><small>Create subdirectories (e.g. zsh, nvim, tmux) to manage them with Stow.</small></div>`;
-      return;
-    }
-
-    const filtered = packages.filter(p => {
-      const name = p.name || '';
-      if (this.dotfilesSearch && !name.toLowerCase().includes(this.dotfilesSearch)) {
-        return false;
-      }
-      if (this.dotfilesFilter === 'stowed' && !(p.stowed || p.status === 'stowed')) {
-        return false;
-      }
-      if (this.dotfilesFilter === 'unstowed' && (p.stowed || p.status === 'stowed')) {
-        return false;
-      }
-      return true;
-    });
-
-    if (filtered.length === 0) {
-      pkgsList.innerHTML = `<div style="padding:8px; color:var(--text-muted); text-align:center;">No packages match filter "${this.escapeHtml(this.dotfilesSearch || this.dotfilesFilter)}".</div>`;
-      return;
-    }
-
-    pkgsList.innerHTML = filtered.map(p => {
-      const name = p.name;
-      const status = p.status || (p.stowed ? 'stowed' : 'unstowed');
-      const isExpanded = !!this.expandedPkgFiles[name];
-
-      let badgeHtml = '';
-      if (status === 'stowed') {
-        badgeHtml = `<span style="font-size:10px; font-weight:bold; padding:2px 6px; border:1px solid var(--c-terminal-green-bright); background:rgba(104,189,130,0.15); color:var(--c-terminal-green-bright);">● STOWED</span>`;
-      } else if (status === 'partial') {
-        badgeHtml = `<span style="font-size:10px; font-weight:bold; padding:2px 6px; border:1px solid var(--c-warning-yellow); background:rgba(255,208,0,0.15); color:var(--c-warning-yellow);">▲ PARTIAL (${p.stowed_files}/${p.total_files})</span>`;
-      } else if (status === 'empty') {
-        badgeHtml = `<span style="font-size:10px; color:var(--text-muted); padding:2px 6px; border:1px solid var(--c-shadow);">EMPTY</span>`;
-      } else {
-        badgeHtml = `<span style="font-size:10px; font-weight:bold; padding:2px 6px; border:1px solid var(--text-muted); background:rgba(120,120,120,0.12); color:var(--text-muted);">○ UNSTOWED</span>`;
-      }
-
-      let filesHtml = '';
-      if (isExpanded && p.files && p.files.length > 0) {
-        filesHtml = `
-          <div style="border-top:1px dashed var(--c-shadow); margin-top:6px; padding-top:4px; font-size:10px; font-family:monospace; max-height:120px; overflow-y:auto;">
-            ${p.files.map(f => `
-              <div style="display:flex; justify-content:space-between; gap:6px; padding:1px 0;">
-                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${this.escapeHtml(f.path)}</span>
-                <span style="color:${f.stowed ? 'var(--c-terminal-green-bright)' : 'var(--text-muted)'};">${f.stowed ? '[✓]' : '[x]'}</span>
-              </div>
-            `).join('')}
-          </div>
-        `;
-      }
-
-      return `
-        <div style="background:var(--c-near-black); border:1px solid var(--c-shadow); padding:6px 8px; display:flex; flex-direction:column; gap:4px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <strong style="color:var(--c-warm-beige); font-size:12px;">${this.escapeHtml(name)}</strong>
-              ${badgeHtml}
-              ${p.total_files !== undefined ? `<small style="color:var(--text-muted); font-size:10px;">${p.total_files} files</small>` : ''}
-            </div>
-            <div style="display:flex; gap:4px; align-items:center;">
-              <button class="retro-btn" style="padding:1px 6px; font-size:10px;" onclick="app.runStow('stow', '${this.escapeHtml(name)}')" title="STOW&#10;• WHAT IT DOES: Symlinks package files into target (~).&#10;• WHEN TO USE: Activate this configuration on your system.">Stow</button>
-              <button class="retro-btn" style="padding:1px 6px; font-size:10px;" onclick="app.runStow('restow', '${this.escapeHtml(name)}')" title="RESTOW&#10;• WHAT IT DOES: Cleans dead links and relinks package.&#10;• WHEN TO USE: After adding, renaming, or deleting files in this package.">Restow</button>
-              <button class="retro-btn" style="padding:1px 6px; font-size:10px;" onclick="app.runStow('unstow', '${this.escapeHtml(name)}')" title="UNSTOW&#10;• WHAT IT DOES: Removes all symlinks for this package.&#10;• WHEN TO USE: Temporarily or permanently deactivate this package.">Unstow</button>
-              <button class="retro-btn" style="padding:1px 6px; font-size:10px;" onclick="app.runStow('stow', '${this.escapeHtml(name)}', {adopt:true})" title="ADOPT&#10;• WHAT IT DOES: Imports existing target files into package, overwriting repo file.&#10;• WHEN TO USE: When configuration already exists on disk and you want to import it into dotfiles.">Adopt</button>
-              <button class="retro-btn" style="padding:1px 6px; font-size:10px;" onclick="app.runStow('stow', '${this.escapeHtml(name)}', {simulate:true})" title="TEST (DRY RUN)&#10;• WHAT IT DOES: Simulates stowing without touching disk.&#10;• WHEN TO USE: Check for potential conflicts before linking.">Test</button>
-              <button class="retro-btn" style="padding:1px 4px; font-size:10px;" onclick="app.togglePkgFiles('${this.escapeHtml(name)}')" title="${isExpanded ? 'Hide' : 'Show'} package file list">${isExpanded ? '▲' : '▼'}</button>
-            </div>
-          </div>
-          ${filesHtml}
-        </div>
-      `;
-    }).join('');
-  }
-
-  // =========================================================================
-  // Self Update
-  // =========================================================================
-  async triggerDirectUpdate() {
-    this.toast('Updating Clinux from GitHub...', 'info');
-    try {
-      const res = await fetch('/api/self-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        this.toast('Updated! Reloading...', 'success');
-        setTimeout(() => window.location.reload(), 1000);
-      } else {
-        this.toast('Update failed', 'error');
-      }
-    } catch (e) {
-      this.toast('Update failed', 'error');
-    }
-  }
-
-  // =========================================================================
-  // File Browser Modal
-  // =========================================================================
-  openFileBrowser(mode, targetInputId, callback = null) {
-    this.browserMode = mode || 'all';
-    this.browserTargetInputId = targetInputId;
-    this.browserOnSelectCallback = callback;
-    this.browserSelectedItem = null;
-
-    const val = document.getElementById(targetInputId)?.value;
-    this.navigateToPath(val && val.startsWith('/') ? val : '');
-    this.openModal('fileBrowserModal');
-  }
-
-  async navigateToPath(path) {
-    try {
-      const res = await fetch(`/api/browse?path=${encodeURIComponent(path || '')}&mode=${this.browserMode}`);
-      if (res.ok) {
-        const data = await res.json();
-        this.browserCurrentPath = data.current_path;
-        this.renderBrowser(data);
-      }
-    } catch (e) {}
-  }
-
-  renderBrowser(data) {
-    const crumbs = document.getElementById('browserBreadcrumbs');
-    if (crumbs) crumbs.innerText = data.current_path;
-
-    const list = document.getElementById('browserItemsList');
-    if (!list) return;
-
-    let itemsHtml = '';
-    if (data.parent_path) {
-      itemsHtml += `<div style="cursor:pointer; padding:2px;" onclick="app.navigateToPath('${this.escapeHtml(data.parent_path)}')">[..] Parent Directory</div>`;
-    }
-
-    (data.items || []).forEach(item => {
-      itemsHtml += `
-        <div style="cursor:pointer; padding:2px;" onclick="app.onBrowserItemClick('${this.escapeHtml(item.path)}', this)" ondblclick="app.onBrowserItemDblClick('${this.escapeHtml(item.path)}', ${item.is_dir})">
-          ${item.is_dir ? '[DIR]' : '[FILE]'} ${this.escapeHtml(item.name)}
-        </div>
-      `;
-    });
-    list.innerHTML = itemsHtml;
-  }
-
-  onBrowserItemClick(path, elem) {
-    this.browserSelectedItem = path;
-    const prev = document.getElementById('browserSelectedPreview');
-    if (prev) prev.innerText = `Selected: ${path}`;
-  }
-
-  onBrowserItemDblClick(path, isDir) {
-    if (isDir) this.navigateToPath(path);
-    else this.confirmBrowserSelection(path);
-  }
-
-  confirmBrowserSelection(directPath = null) {
-    const selected = directPath || this.browserSelectedItem || this.browserCurrentPath;
-    if (this.browserTargetInputId) {
-      const input = document.getElementById(this.browserTargetInputId);
-      if (input) {
-        input.value = selected;
-        input.dispatchEvent(new Event('change'));
-      }
-    }
-    if (this.browserOnSelectCallback) this.browserOnSelectCallback(selected);
-    this.closeModal('fileBrowserModal');
-  }
-
-  // =========================================================================
-  // Modal & Help Dialog Utilities
-  // =========================================================================
-  async fetchOptions() {
-    try {
-      const res = await fetch('/api/options');
-      const data = await res.json();
-      if (data.options) {
-        this.options = data.options;
-        if (this.options.tabs) {
-          this.options.tabs = this.options.tabs.filter(t => t.id !== 'projects');
-        }
-        this.applyOptionsToUI();
-      }
-    } catch (e) {
-      console.error('Failed to fetch options:', e);
-    }
-  }
-
-  applyOptionsToUI() {
-    if (!this.options) return;
-
-    // Appearance
-    const appr = this.options.appearance || {};
-    const theme = appr.theme || 'classic-green';
-    const font = appr.font || 'bitmap';
-    const crt = appr.crt_effects !== false;
-
-    if (theme === 'classic-green') {
-      document.documentElement.removeAttribute('data-theme');
-    } else {
-      document.documentElement.setAttribute('data-theme', theme);
-    }
-
-    document.body.className = '';
-    document.body.classList.add(`font-${font}`);
-    if (crt) document.body.classList.add('crt-mode');
-
-    const crtBtn = document.getElementById('crtToggleBtn');
-    if (crtBtn) crtBtn.textContent = crt ? 'CRT: ON' : 'CRT: OFF';
-
-    this.renderSidebarModules();
-    this.populateOptionsForm();
-  }
-
-  renderSidebarModules() {
-    const container = document.getElementById('sidebarModulesTree');
-    if (!container || !this.options || !this.options.tabs) return;
-
-    const visibleTabs = this.options.tabs.filter(t => t.visible && t.id !== 'projects');
-    let html = '';
-
-    visibleTabs.forEach(t => {
-      const activeClass = this.currentTab === t.id ? 'active' : '';
-
-      let badgeHtml = '';
-      if (t.id === 'cleaner') {
-        badgeHtml = `<span class="nav-badge nav-badge-warn" id="cleanerTotalBadge">0 B</span>`;
-      } else if (t.id === 'apps') {
-        badgeHtml = `<span class="nav-badge" id="appsNavBadge">${this.apps ? this.apps.length : 0}</span>`;
-      } else if (t.id === 'ai') {
-        badgeHtml = `<span class="nav-badge" id="aiSkillsBadge">${this.aiSkills ? this.aiSkills.length : 0}</span>`;
-      } else if (t.id === 'dotfiles') {
-        badgeHtml = `<span class="nav-badge nav-badge-warn" id="dotfilesBadge" style="display:none;">dirty</span>`;
-      }
-
-      html += `
-        <div class="nav-item ${activeClass}" id="nav_${t.id}" onclick="app.setTab('${t.id}')">
-          <span>${t.name}</span>
-          ${badgeHtml}
-        </div>
-      `;
-    });
-
-    container.innerHTML = html;
-  }
-
-  populateOptionsForm() {
-    if (!this.options) return;
-
-    // Tabs List
-    this.renderOptionsTabsList();
-
-    // Appearance
-    const appr = this.options.appearance || {};
-    const themeSel = document.getElementById('optThemeSelect');
-    if (themeSel) themeSel.value = appr.theme || 'classic-green';
-
-    const fontSel = document.getElementById('optFontSelect');
-    if (fontSel) fontSel.value = appr.font || 'bitmap';
-
-    const crtChk = document.getElementById('optCrtEffects');
-    if (crtChk) crtChk.checked = appr.crt_effects !== false;
-
-    const animChk = document.getElementById('optAnimations');
-    if (animChk) animChk.checked = !!appr.animations;
-
-    // Behavior
-    const beh = this.options.behavior || {};
-    const confirmChk = document.getElementById('optConfirmDestructive');
-    if (confirmChk) confirmChk.checked = beh.confirm_destructive !== false;
-
-    const cmdsChk = document.getElementById('optShowCommands');
-    if (cmdsChk) cmdsChk.checked = beh.show_commands !== false;
-
-    const bkpChk = document.getElementById('optCreateBackups');
-    if (bkpChk) bkpChk.checked = beh.create_backups !== false;
-
-    const startDashChk = document.getElementById('optStartDashboard');
-    if (startDashChk) startDashChk.checked = beh.start_dashboard !== false;
-
-    // Cleaner
-    const cln = (this.options.modules && this.options.modules.cleaner) || {};
-    const pkgs = cln.package_managers || {};
-    ['pacman', 'yay', 'flatpak', 'apt', 'dnf'].forEach(pm => {
-      const el = document.getElementById(`optCleaner${pm.charAt(0).toUpperCase() + pm.slice(1)}`);
-      if (el) el.checked = pkgs[pm] !== false;
-    });
-
-    const devs = cln.developer_caches || {};
-    ['pip', 'uv', 'npm', 'cargo', 'conda', 'r'].forEach(d => {
-      const el = document.getElementById(`optCleaner${d.charAt(0).toUpperCase() + d.slice(1)}`);
-      if (el) el.checked = devs[d] !== false;
-    });
-
-    const reqConfirm = document.getElementById('optCleanerReqConfirm');
-    if (reqConfirm) reqConfirm.checked = cln.require_confirmation !== false;
-
-    const showSpace = document.getElementById('optCleanerShowSpace');
-    if (showSpace) showSpace.checked = cln.show_reclaimable_space !== false;
-  }
-
-  renderOptionsTabsList() {
-    const list = document.getElementById('optionsTabsList');
-    if (!list || !this.options || !this.options.tabs) return;
-
-    const visibleCount = this.options.tabs.filter(t => t.visible).length;
-    const totalCount = this.options.tabs.length;
-
-    const visEl = document.getElementById('optionsVisibleCount');
-    if (visEl) visEl.textContent = visibleCount;
-
-    const totEl = document.getElementById('optionsTotalCount');
-    if (totEl) totEl.textContent = totalCount;
-
-    let html = '';
-    this.options.tabs.forEach((t, idx) => {
-      const checked = t.visible ? 'checked' : '';
-      html += `
-        <div style="display:flex; justify-content:space-between; align-items:center; padding:4px; border-bottom:1px dashed var(--c-shadow);">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span style="color:var(--text-muted);">☰</span>
-            <input type="checkbox" id="chk_tab_${t.id}" ${checked} onchange="app.toggleOptionTab('${t.id}', this.checked)">
-            <label for="chk_tab_${t.id}" style="font-weight:bold; cursor:pointer;">${t.name}</label>
-          </div>
-          <div style="display:flex; gap:4px;">
-            <button class="win-btn" onclick="app.moveOptionTab(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Move Up">↑</button>
-            <button class="win-btn" onclick="app.moveOptionTab(${idx}, 1)" ${idx === totalCount - 1 ? 'disabled' : ''} title="Move Down">↓</button>
-          </div>
-        </div>
-      `;
-    });
-
-    list.innerHTML = html;
-  }
-
-  moveOptionTab(idx, direction) {
-    if (!this.options || !this.options.tabs) return;
-    const newIdx = idx + direction;
-    if (newIdx < 0 || newIdx >= this.options.tabs.length) return;
-
-    const temp = this.options.tabs[idx];
-    this.options.tabs[idx] = this.options.tabs[newIdx];
-    this.options.tabs[newIdx] = temp;
-
-    this.renderOptionsTabsList();
-  }
-
-  toggleOptionTab(tabId, visible) {
-    if (!this.options || !this.options.tabs) return;
-    const tab = this.options.tabs.find(t => t.id === tabId);
-    if (tab) {
-      tab.visible = visible;
-      this.renderOptionsTabsList();
-    }
-  }
-
-  async applyOptions() {
-    if (!this.options) return;
-
-    // Appearance
-    this.options.appearance = {
-      theme: document.getElementById('optThemeSelect').value,
-      font: document.getElementById('optFontSelect').value,
-      crt_effects: document.getElementById('optCrtEffects').checked,
-      animations: document.getElementById('optAnimations').checked
-    };
-
-    // Behavior
-    this.options.behavior = {
-      confirm_destructive: document.getElementById('optConfirmDestructive').checked,
-      show_commands: document.getElementById('optShowCommands').checked,
-      create_backups: document.getElementById('optCreateBackups').checked,
-      start_dashboard: document.getElementById('optStartDashboard').checked
-    };
-
-    // Cleaner
-    this.options.modules = this.options.modules || {};
-    this.options.modules.cleaner = {
-      package_managers: {
-        pacman: document.getElementById('optCleanerPacman').checked,
-        yay: document.getElementById('optCleanerYay').checked,
-        flatpak: document.getElementById('optCleanerFlatpak').checked,
-        apt: document.getElementById('optCleanerApt').checked,
-        dnf: document.getElementById('optCleanerDnf').checked
-      },
-      developer_caches: {
-        pip: document.getElementById('optCleanerPip').checked,
-        uv: document.getElementById('optCleanerUv').checked,
-        npm: document.getElementById('optCleanerNpm').checked,
-        cargo: document.getElementById('optCleanerCargo').checked,
-        conda: document.getElementById('optCleanerConda').checked,
-        r: document.getElementById('optCleanerR').checked
-      },
-      require_confirmation: document.getElementById('optCleanerReqConfirm').checked,
-      show_reclaimable_space: document.getElementById('optCleanerShowSpace').checked
-    };
-    if (this.options.modules) {
-      delete this.options.modules.security;
-    }
-
-    try {
-      const res = await fetch('/api/options', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ options: this.options })
-      });
-      const data = await res.json();
-      if (data.success) {
-        this.options = data.options;
-        this.applyOptionsToUI();
-        this.toast('✓ Options saved and applied successfully!', 'info');
-      }
-    } catch (e) {
-      this.toast('Failed to save options', 'error');
-    }
-  }
-
-  async resetOptions() {
-    if (!confirm('Reset all Clinux options to default values?')) return;
-    try {
-      const res = await fetch('/api/options', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reset' })
-      });
-      const data = await res.json();
-      if (data.success) {
-        this.options = data.options;
-        this.applyOptionsToUI();
-        this.toast('✓ Options reset to default values', 'info');
-      }
-    } catch (e) {
-      this.toast('Failed to reset options', 'error');
-    }
-  }
-
-  openAboutModal() {
-    this.openModal('aboutModal');
-  }
-
-  quitApp() {
-    if (confirm('Shut down Clinux web server and exit?')) {
-      fetch('/api/shutdown', { method: 'POST' }).catch(() => {});
-      this.toast('Server shut down. You can close this tab.', 'info');
-      setTimeout(() => window.close(), 1000);
-    }
-  }
-
-  openHelpModal() {
-    this.openModal('helpModal');
-  }
-
-  openCommandPalette() {
-    const cmd = prompt('CLINUX COMMAND PALETTE:\n1: Dashboard\n2: Cleaner\n3: Portable Apps\n4: AI & Skills\n5: Dotfiles\n6: Options\nq: Exit', '1');
-    if (cmd === '1') this.setTab('dashboard');
-    else if (cmd === '2') this.setTab('cleaner');
-    else if (cmd === '3') this.setTab('all');
-    else if (cmd === '4') this.setTab('ai');
-    else if (cmd === '5') this.setTab('dotfiles');
-    else if (cmd === '6') this.setTab('options');
-  }
-
-  closeWindow() {
-    if (confirm('Quit Clinux Utility?')) {
-      window.close();
-    }
-  }
-
-  openModal(modalId) {
-    const el = document.getElementById(modalId);
-    if (el) el.classList.add('open');
-  }
-
-  closeModal(modalId) {
-    const el = document.getElementById(modalId);
-    if (el) el.classList.remove('open');
-  }
-
-  closeAllModals() {
-    document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('open'));
-  }
-
-  toast(message, type = 'info') {
-    const container = document.getElementById('toastContainer');
-    if (!container) return;
-
-    const toast = document.createElement('div');
-    toast.className = `toast toast-${type}`;
-    toast.innerHTML = `<span>[${type.toUpperCase()}]</span> <span>${this.escapeHtml(message)}</span>`;
-
-    container.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
-  }
-
-  escapeHtml(str) {
-    if (!str) return '';
-    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-
-  shortenPath(path) {
-    if (!path) return '';
-    const home = this.systemInfo.home || '';
-    if (home && path.startsWith(home)) return '~' + path.slice(home.length);
-    return path;
-  }
-
-  formatBytes(bytes) {
-    if (!bytes || bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let size = bytes;
-    let unitIdx = 0;
-    while (size >= 1024 && unitIdx < units.length - 1) {
-      size /= 1024;
-      unitIdx++;
-    }
-    return `${size.toFixed(1)} ${units[unitIdx]}`;
+  } catch {
+    throw new Error('Clinux is not running. Open it again.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`);
+  return data;
+}
+
+// For calls that answer 200 with success: false.
+async function must(...args) {
+  const data = await api(...args);
+  if (data.success === false) throw new Error(data.error || data.message || 'That did not work.');
+  return data;
+}
+
+// ---- Small helpers ----------------------------------------------------------
+function toast(text, bad = false) {
+  const box = $('toasts');
+  const el = document.createElement('div');
+  el.textContent = text;
+  if (bad) el.className = 'bad';
+  box.append(el);
+  while (box.children.length > 3) box.firstChild.remove();
+  if (box.matches(':popover-open')) box.hidePopover();
+  box.showPopover(); // shown last, so it sits above an open dialog
+  setTimeout(() => { el.remove(); if (!box.children.length) box.hidePopover(); }, bad ? 8000 : 3500);
+}
+
+// Replace a list but keep keyboard focus on the same control.
+function fill(id, html) {
+  const box = $(id);
+  const { do: d, change: c, menu: m, arg } = box.contains(document.activeElement) ? document.activeElement.dataset : {};
+  box.innerHTML = html;
+  if (d || c || m) {
+    [...box.querySelectorAll('[data-arg]')]
+      .find(el => el.dataset.arg === arg && el.dataset.do === d && el.dataset.change === c && el.dataset.menu === m)?.focus();
   }
 }
 
-// Global initialization
-const app = new ClinuxApp();
+// Row buttons are quiet by default; pass '' as cls for one that should stand out.
+const btn = (label, action, arg, about = '', cls = 'quiet') =>
+  `<button type="button" class="btn ${cls}" data-do="${action}" data-arg="${esc(arg)}" aria-label="${esc(`${label} ${about}`.trim())}">${label}</button>`;
+const moreBtn = (menu, arg, about) =>
+  `<button type="button" class="btn quiet" data-menu="${menu}" data-arg="${esc(arg)}" aria-label="${esc(`More for ${about}`)}">More</button>`;
+const text = (name, sub = '', bad = false) =>
+  `<div class="grow"><div class="name">${esc(name)}</div>${sub ? `<div class="sub ${bad ? 'bad' : ''}" title="${esc(sub)}">${esc(sub)}</div>` : ''}</div>`;
+const row = (...parts) => `<div class="row">${parts.join('')}</div>`;
+const empty = message => `<div class="empty">${esc(message)}</div>`;
+
+function press(id, value) {
+  for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset.arg === value);
+}
+
+function short(path) {
+  const p = path || '';
+  return S.home && (p === S.home || p.startsWith(S.home + '/')) ? '~' + p.slice(S.home.length) : p;
+}
+
+function size(bytes) {
+  let n = bytes || 0, i = 0;
+  while (n >= 1024 && i < 4) { n /= 1024; i++; }
+  return `${i ? n.toFixed(1) : n} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`;
+}
+
+function ask(title, message, yes, danger = false) {
+  $('askT').textContent = title;
+  $('askText').textContent = message;
+  $('askYes').textContent = yes;
+  $('askYes').className = 'btn ' + (danger ? 'danger' : 'main');
+  const dlg = $('askDlg');
+  dlg.returnValue = 'no';
+  dlg.showModal();
+  return new Promise(done => dlg.addEventListener('close', () => done(dlg.returnValue === 'yes'), { once: true }));
+}
+
+function openForm(id) {
+  const dlg = $(id);
+  dlg.querySelector('[role=alert]').hidden = true;
+  dlg.querySelectorAll('details').forEach(d => { d.open = false; });
+  dlg.showModal();
+}
+
+function showOutput(title, result) {
+  $('outT').textContent = title;
+  $('outText').textContent =
+    [result.command && `$ ${result.command}`, result.output, result.error].filter(Boolean).join('\n\n') || 'No output.';
+  $('outDlg').showModal();
+}
+
+// ---- Pages ------------------------------------------------------------------
+const PAGES = {
+  dashboard: loadDashboard,
+  cleaner: () => (S.clean ? renderCleaner() : scanCleaner()),
+  apps: loadApps,
+  ai: () => ACTIONS.aiPart(S.aiPart),
+  dotfiles: loadDotfiles,
+  agentblock: loadAgentblock,
+  options: renderSettings,
+};
+
+function visibleTabs() {
+  return S.options.tabs.filter(t => t.visible && PAGES[t.id]);
+}
+
+function renderTabs() {
+  $('tabs').innerHTML = visibleTabs().map(t => `<a href="#${t.id}" data-tab="${t.id}">${icon(t.id)}${esc(t.name)}</a>`).join('');
+  for (const a of document.querySelectorAll('[data-tab]')) {
+    if (a.dataset.tab === S.tab) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+}
+
+function openPage() {
+  const wanted = location.hash.slice(1);
+  const first = S.options.behavior?.start_dashboard === false ? visibleTabs()[0]?.id : 'dashboard';
+  S.tab = PAGES[wanted] ? wanted : first || 'dashboard';
+  for (const el of document.querySelectorAll('main > section')) el.hidden = el.id !== 'view-' + S.tab;
+  renderTabs();
+  attempt(PAGES[S.tab]);
+}
+
+// ---- Dashboard --------------------------------------------------------------
+async function loadDashboard() {
+  renderSizes();
+  const jobs = [
+    api('stats/disk').then(({ disk }) => {
+      $('diskFree').textContent = disk.free_formatted;
+      $('diskUsed').textContent = `${disk.used_formatted} of ${disk.total_formatted} used`;
+      $('diskBar').value = disk.usage_percent;
+    }),
+    loadProcesses(),
+  ];
+  if (!S.clean) jobs.push(scanCleaner());
+  if (!S.aiStorage) jobs.push(loadAiStorage());
+  await Promise.all(jobs);
+}
+
+function renderSizes() {
+  if (S.clean) $('dashJunk').textContent = S.clean.total_size_formatted;
+  if (S.aiStorage) $('dashAI').textContent = S.aiStorage.total_size_formatted;
+}
+
+async function loadProcesses() {
+  S.procs = await api('system/processes');
+  renderProcesses();
+}
+
+function renderProcesses() {
+  press('procSort', S.procSort);
+  const list = (S.procs?.[S.procSort === 'cpu' ? 'top_cpu' : 'top_mem'] || []).filter(p => p.command !== 'ps').slice(0, 10);
+  $('procRows').innerHTML = list.map(p =>
+    `<tr><td>${esc(p.command)}</td><td class="num note">${esc(p.pid)}</td><td class="num">${esc(p.cpu)}%</td><td class="num">${esc(p.rss)}</td></tr>`).join('');
+}
+
+// ---- Cleaner ----------------------------------------------------------------
+async function scanCleaner() {
+  $('cleanAllRow').hidden = true;
+  $('cleanBtn').disabled = true;
+  fill('cleanRows', empty('Scanning…'));
+  try {
+    S.clean = await api('cleaner/scan');
+  } catch (e) {
+    fill('cleanRows', empty('The scan failed.'));
+    throw e;
+  }
+  S.clean.targets.sort((a, b) => b.size_bytes - a.size_bytes);
+  S.cleanPicked = new Set(S.clean.targets.filter(t => t.default_checked && t.safe_to_clean).map(t => t.id));
+  renderCleaner();
+  renderSizes();
+}
+
+function renderCleaner() {
+  const { targets, total_size_formatted: total } = S.clean;
+  const picked = targets.filter(t => S.cleanPicked.has(t.id));
+  $('cleanAllRow').hidden = !targets.length;
+  $('cleanAll').checked = picked.length > 0 && picked.length === targets.length;
+  $('cleanAll').indeterminate = picked.length > 0 && picked.length < targets.length;
+  $('cleanTotal').textContent = `${total} found`;
+  const biggest = targets[0]?.size_bytes || 1;
+  $('cleanBtn').disabled = !picked.length;
+  $('cleanBtn').textContent = picked.length ? `Clean ${size(picked.reduce((n, t) => n + t.size_bytes, 0))}` : 'Clean';
+  fill('cleanRows', targets.map(t => `
+    <label class="row" title="${esc(t.description)}">
+      <input type="checkbox" data-change="cleanPick" data-arg="${esc(t.id)}" ${S.cleanPicked.has(t.id) ? 'checked' : ''}>
+      ${text(t.name, short(t.path))}
+      ${t.needs_sudo ? '<span class="note small">Needs admin</span>' : ''}
+      <span class="share"><span style="width:${Math.max(1, t.size_bytes / biggest * 100)}%"></span></span>
+      <span class="num size">${esc(t.size_formatted)}</span>
+    </label>`).join('') || empty('Nothing to clean.'));
+}
+
+async function cleanPicked() {
+  const picked = S.clean.targets.filter(t => S.cleanPicked.has(t.id));
+  const mine = picked.filter(t => !t.needs_sudo);
+  const admin = picked.filter(t => t.needs_sudo);
+  if (mine.length) {
+    const total = size(mine.reduce((n, t) => n + t.size_bytes, 0));
+    if (!await ask(`Delete ${total}?`, `${mine.map(t => t.name).join(', ')}. This cannot be undone.`, 'Delete', true)) return;
+    const done = await api('cleaner/clean', { targets: mine.map(t => t.id) });
+    const failed = (done.results || []).filter(r => r.error || r.success === false);
+    if (failed.length) toast(`Some items were not cleaned: ${failed.map(r => r.error || r.name || r.id).join('; ')}`, true);
+    toast(`Freed ${done.freed_formatted}.`);
+  }
+  if (admin.length) {
+    $('sudoText').textContent = `${admin.map(t => t.name).join(', ')} can only be cleaned by an administrator.`;
+    $('sudoCmd').textContent = [...new Set(admin.map(t => t.sudo_command).filter(Boolean))].join(' && ');
+    $('sudoDlg').showModal();
+  }
+  if (mine.length) await scanCleaner();
+}
+
+// ---- Portable apps ----------------------------------------------------------
+async function loadApps() {
+  renderApps();
+  const [apps, found] = await Promise.all([api('apps'), api('discovered')]);
+  S.apps = apps.apps || [];
+  S.found = found.discovered || [];
+  renderApps();
+}
+
+function renderApps() {
+  const query = $('appSearch').value.trim().toLowerCase();
+  const by = $('appSort').value;
+  const lists = {
+    installed: S.apps.filter(a => !a.ignored),
+    found: S.found.filter(f => !f.ignored),
+    ignored: [...S.apps, ...S.found].filter(x => x.ignored),
+  };
+  for (const b of $('appPart').children) {
+    b.textContent = `${{ installed: 'Installed', found: 'Found', ignored: 'Ignored' }[b.dataset.arg]} ${lists[b.dataset.arg].length}`;
+  }
+  press('appPart', S.appPart);
+  $('addAllBtn').hidden = S.appPart !== 'found' || lists.found.length < 2;
+
+  const list = lists[S.appPart]
+    .filter(a => `${a.display_name} ${a.name} ${a.description || ''}`.toLowerCase().includes(query))
+    .sort((a, b) => (by === 'size' ? (b.size_bytes || 0) - (a.size_bytes || 0) : a.display_name.localeCompare(b.display_name)));
+  const none = {
+    installed: 'No apps yet. Install one from an archive, or add one you already have.',
+    found: 'No other apps found on this computer.',
+    ignored: 'Nothing ignored.',
+  }[S.appPart];
+  fill('appRows', list.map(a => {
+    const isFound = S.found.includes(a);
+    const about = [a.version && a.version !== '1.0.0' && `Version ${a.version}`, a.size_formatted, short(a.install_path || a.archive_path)].filter(Boolean).join(' · ');
+    const broken = !isFound && a.status_color === 'red';
+    const picture = isFound ? iconUrl(a.icon_path) : a.icon_path && `/api/apps/${a.id}/icon`;
+    const label = tile('apps', picture) + text(a.display_name, broken ? a.status_message || 'Its files are missing.' : about, broken);
+    if (a.ignored) return row(label, btn('Restore', isFound ? 'restoreFound' : 'restoreApp', isFound ? a.ignore_key : a.id, a.display_name));
+    if (isFound) return row(label, btn('Add', 'addFound', a.ignore_key, a.display_name, ''), moreBtn('found', a.ignore_key, a.display_name));
+    return row(label, btn('Open', 'launch', a.id, a.display_name, ''), moreBtn('app', a.id, a.display_name));
+  }).join('') || empty(query ? 'No match.' : none));
+}
+
+const appById = id => S.apps.find(a => String(a.id) === id);
+const foundByKey = key => S.found.find(f => f.ignore_key === key);
+const slug = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+// ---- AI ---------------------------------------------------------------------
+async function loadSkills() {
+  const data = await api('ai/skills');
+  S.skills = data.skills || [];
+  S.skillsRoot = data.skills_root || '';
+  renderSkills();
+}
+
+function renderSkills() {
+  $('skillsRoot').textContent = short(S.skillsRoot);
+  const query = $('skillSearch').value.trim().toLowerCase();
+  const groups = new Map();
+  for (const s of S.skills) {
+    if (!`${s.name} ${s.category} ${s.description}`.toLowerCase().includes(query)) continue;
+    const name = s.category || 'General';
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(s);
+  }
+  fill('skillGroups', [...groups].map(([name, list]) => {
+    const all = S.skills.filter(s => (s.category || 'General') === name);
+    const open = query || (S.groups[name] ?? S.skills.length <= 40);
+    return `
+      <details class="group panel" data-group="${esc(name)}" ${open ? 'open' : ''}>
+        <summary>${esc(name)} <span class="count">${all.filter(s => s.active).length} of ${all.length} on</span></summary>
+        ${query ? '' : `<div class="bar">${btn('Turn all on', 'skillGroup', `on:${name}`, name)}${btn('Turn all off', 'skillGroup', `off:${name}`, name)}</div>`}
+        <div class="rows">${list.map(s => `
+          <label class="row">
+            <input type="checkbox" data-change="skill" data-arg="${esc(s.key)}" ${s.active ? 'checked' : ''}>
+            ${text(s.display_name || s.name, s.description)}
+          </label>`).join('')}</div>
+      </details>`;
+  }).join('') || empty(query ? 'No match.' : 'No skills in this folder.'));
+}
+
+async function loadAiStorage() {
+  S.aiStorage = await api('ai/storage');
+  const { models = [], workspaces = [] } = S.aiStorage;
+  fill('modelRows', models.map(m =>
+    row(tile('ai'), text(m.name, m.source), `<span class="num size">${esc(m.size_formatted)}</span>`, btn('Delete', 'deleteModel', m.id, m.name))).join('') || empty('No models found.'));
+  fill('logRows', workspaces.map(w =>
+    row(tile('chat'), text(w.name, w.description || short(w.path)), `<span class="num size">${esc(w.size_formatted)}</span>`, btn('Delete', 'deleteLogs', w.id, w.name))).join('') || empty('No logs found.'));
+  renderSizes();
+}
+
+// ---- Dotfiles ---------------------------------------------------------------
+async function loadDotfiles() {
+  S.dot = await api('dotfiles/status');
+  const { exists, repo_path: repo, git = {}, stow_installed: stow } = S.dot;
+  $('dotRepo').textContent = short(repo);
+  $('dotBody').hidden = !exists;
+  $('dotMissing').hidden = exists;
+  $('dotMissing').textContent = `The folder ${short(repo)} does not exist. Choose another one.`;
+  if (!exists) return;
+
+  const changed = (git.modified_files || 0) + (git.untracked_files || 0);
+  $('gitForm').hidden = !git.is_git;
+  $('gitInit').hidden = !!git.is_git;
+  $('gitInfo').textContent = !git.is_git ? 'This folder does not use Git yet.' : [
+    git.branch || 'no branch',
+    changed ? plural(changed, 'changed file') : 'no changes',
+    git.ahead && `${git.ahead} to push`,
+    git.behind && `${git.behind} to pull`,
+  ].filter(Boolean).join(' · ');
+  $('gitInfo').title = git.last_commit ? `Last commit: ${git.last_commit}` : '';
+  $('noStow').hidden = !!stow;
+  renderPackages();
+}
+
+function renderPackages() {
+  const all = S.dot?.packages || [];
+  const query = $('pkgSearch').value.trim().toLowerCase();
+  const filter = $('pkgFilter').value;
+  const list = all.filter(p => p.name.toLowerCase().includes(query)
+    && (filter === 'all' || (filter === 'stowed') === (p.status === 'stowed')));
+  $('pkgCount').textContent = `${all.filter(p => p.status === 'stowed').length} of ${all.length} stowed`;
+  fill('pkgRows', list.map(p => {
+    const on = p.status === 'stowed';
+    const state = {
+      stowed: `Stowed · ${plural(p.total_files, 'file')}`,
+      partial: `Only ${p.stowed_files} of ${p.total_files} files stowed`,
+      empty: 'Empty',
+    }[p.status] || `Not stowed · ${plural(p.total_files, 'file')}`;
+    const files = S.openPkgs.has(p.name)
+      ? `<div class="files">${(p.files || []).map(f => `<div>${esc(f.path)}${f.stowed ? '' : ' <span class="warn">not stowed</span>'}</div>`).join('')}</div>` : '';
+    return row(
+      tile('package'),
+      `<div class="grow"><div class="name">${esc(p.name)}</div><div class="sub ${{ stowed: 'good', partial: 'warn' }[p.status] || ''}">${esc(state)}</div></div>`,
+      btn(on ? 'Unstow' : 'Stow', 'stow', `${on ? 'unstow' : 'stow'}:${p.name}`, p.name, on ? 'quiet' : ''),
+      moreBtn('pkg', p.name, p.name)) + files;
+  }).join('') || empty(all.length ? 'No match.' : 'No packages yet. Each folder in here, such as "zsh", becomes one.'));
+}
+
+async function stow(arg) {
+  const [verb, name] = [arg.slice(0, arg.indexOf(':')), arg.slice(arg.indexOf(':') + 1)];
+  const what = name === '__all__' ? 'all packages' : name;
+  if (verb === 'adopt' && !await ask(`Adopt files into ${what}?`,
+    'Files already in your home folder replace the copies in your dotfiles folder.', 'Adopt')) return;
+  if (verb === 'unstow' && name === '__all__' && !await ask('Unstow all packages?',
+    'This removes every link from your home folder. Your dotfiles folder is not changed.', 'Unstow all', true)) return;
+  const result = await api('dotfiles/stow', {
+    action: { test: 'stow', adopt: 'stow' }[verb] || verb,
+    package: name,
+    simulate: verb === 'test',
+    adopt: verb === 'adopt',
+    no_folding: $('noFolding').checked,
+    dotfiles_flag: $('dotPrefix').checked,
+  });
+  const label = { stow: 'Stowed', unstow: 'Unstowed', restow: 'Restowed', adopt: 'Adopted' }[verb];
+  if (verb === 'test' || !result.success) showOutput(result.success ? `Test: ${what}` : `Could not finish: ${what}`, result);
+  else toast(`${label} ${what}.`);
+  if (verb !== 'test') await loadDotfiles();
+}
+
+async function git(action) {
+  const message = $('commitMsg').value.trim();
+  if (action.startsWith('commit') && !message) {
+    $('commitMsg').focus();
+    throw new Error('Write what changed first.');
+  }
+  if (action === 'force_push' && !await ask('Force push?',
+    'This replaces the history on the server with yours. It stops if someone else pushed in the meantime.', 'Force push', true)) return;
+  if (action === 'pull_overwrite' && !await ask('Throw away local changes?',
+    'Your dotfiles folder will match the server exactly. Changes you have not pushed are lost.', 'Throw away', true)) return;
+  const force = action === 'force_push';
+  const result = await api('dotfiles/git', { action: force ? 'push' : action, message, force });
+  const reading = ['diff', 'status', 'log', 'fetch'].includes(action);
+  if (reading || !result.success) showOutput(result.success ? `Git ${action}` : 'Git reported a problem', result);
+  else toast({ commit: 'Committed.', commit_push: 'Committed and pushed.', push: 'Pushed.', force_push: 'Pushed.', init: 'Git is set up.' }[action] || 'Up to date.');
+  if (result.success && action.startsWith('commit')) $('commitMsg').value = '';
+  await loadDotfiles();
+}
+
+// ---- AgentBlock -------------------------------------------------------------
+const abLabel = a => `${a.name} (${a.id})`;
+
+async function loadAgentblock() {
+  S.ab = await api('agentblock/status');
+  const { firejail, folders, apps, cmds, available_apps: available, running, claude } = S.ab;
+  $('abMissing').hidden = firejail;
+  $('abFoldersN').textContent = folders.length;
+  $('abAppsN').textContent = apps.length;
+  $('abCmdsN').textContent = cmds.length;
+  fill('abFolders', folders.map(f => row(
+    tile('folder'), text(short(f.path), f.exists ? '' : 'This folder no longer exists.', true),
+    btn('Test', 'abTest', f.path, f.path), btn('Change', 'abChange', f.path, f.path), btn('Remove', 'abRemove', `folder:${f.path}`, f.path))).join('') || empty('No folders hidden yet.'));
+  fill('abApps', apps.map(a => row(tile('apps', iconUrl(a.icon_path)), text(a.name, a.problem, true), btn('Remove', 'abRemove', `app:${a.id}`, a.name))).join('') || empty('No apps protected yet.'));
+  fill('abCmds', cmds.map(c => row(tile('terminal'), text(c), btn('Remove', 'abRemove', `cmd:${c}`, c))).join('') || empty('No commands protected yet.'));
+  $('abAppList').innerHTML = available.map(a => `<option value="${esc(abLabel(a))}"></option>`).join('');
+  $('abClaudeRow').hidden = !claude.available;
+  $('abClaude').checked = claude.on;
+  $('abClaudeProblem').textContent = claude.problem;
+  $('abRunning').hidden = !running;
+  $('abRunning').querySelector('pre').textContent = running;
+}
+
+async function agentblock(action, value, old = '') {
+  const result = await must('agentblock/action', { action, value, old, key: localStorage.getItem('clinux_agentblock_key') || '' });
+  toast(result.message);
+  await loadAgentblock();
+}
+
+// ---- Settings ---------------------------------------------------------------
+function applyTheme() {
+  const theme = S.options.appearance?.theme;
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+
+function renderSettings() {
+  const theme = S.options.appearance?.theme;
+  $('theme').value = theme === 'light' || theme === 'dark' ? theme : 'system';
+  $('startDashboard').checked = S.options.behavior?.start_dashboard !== false;
+  const tabs = S.options.tabs.filter(t => PAGES[t.id]);
+  fill('tabRows', tabs.map((t, i) => row(
+    `<label class="check grow"><input type="checkbox" data-change="tabShow" data-arg="${esc(t.id)}" ${t.visible ? 'checked' : ''}> ${esc(t.name)}</label>`,
+    i > 0 ? btn('Up', 'tabUp', t.id, t.name) : '')).join(''));
+}
+
+async function saveSettings() {
+  S.options.appearance = { theme: $('theme').value };
+  S.options.behavior = { ...S.options.behavior, start_dashboard: $('startDashboard').checked };
+  S.options = (await must('options', { options: S.options })).options;
+  applyTheme();
+  renderTabs();
+  renderSettings();
+}
+
+// ---- File picker ------------------------------------------------------------
+const P = { mode: 'all', data: null, selected: '', result: null };
+
+// Opens the picker. Resolves with a path, or null when cancelled.
+async function pick(mode, start) {
+  Object.assign(P, { mode, selected: '', result: null });
+  $('pickT').textContent = { dir: 'Choose a folder', archive: 'Choose an archive' }[mode] || 'Choose a file';
+  $('pickBtn').textContent = mode === 'dir' ? 'Use this folder' : 'Choose';
+  await browse(start || (mode === 'archive' ? '~/Downloads' : '~'));
+  $('picker').showModal();
+  return new Promise(done => $('picker').addEventListener('close', () => done(P.result), { once: true }));
+}
+
+async function browse(path) {
+  P.data = await api(`browse?path=${encodeURIComponent(path)}&mode=${P.mode}&show_hidden=${$('pickHidden').checked ? 1 : 0}`);
+  P.selected = '';
+  $('pickFilter').value = '';
+  $('pickPlaces').innerHTML = P.data.quick_links.map(q =>
+    `<button type="button" data-do="pickOpen" data-arg="${esc(q.path)}">${esc(q.name)}</button>`).join('');
+
+  let at = '';
+  const { current_path: here, home_path: home } = P.data;
+  const inHome = here === home || here.startsWith(home + '/');
+  const crumbs = [[inHome ? 'Home' : '/', inHome ? home : '/']];
+  at = inHome ? home : '';
+  for (const part of here.slice(at.length).split('/').filter(Boolean)) crumbs.push([part, at += '/' + part]);
+  $('pickCrumbs').innerHTML = (inHome ? '<button type="button" data-do="pickOpen" data-arg="/">/</button>' : '')
+    + crumbs.map(([name, p]) => `<button type="button" data-do="pickOpen" data-arg="${esc(p)}">${esc(name)}</button>`).join('<span>›</span>');
+  renderPicker();
+  $('pickEntries').scrollTop = 0;
+}
+
+function pickerList() {
+  const query = $('pickFilter').value.trim().toLowerCase();
+  return P.data.items.filter(i => i.name.toLowerCase().includes(query));
+}
+
+function renderPicker() {
+  const none = $('pickFilter').value ? 'No match.' : { dir: 'No folders inside.', archive: 'No archives here.' }[P.mode] || 'Nothing here.';
+  fill('pickEntries', pickerList().map(i => `
+    <button type="button" data-do="${i.is_dir ? 'pickOpen' : 'pickFile'}" data-arg="${esc(i.path)}" ${i.is_dir ? '' : `aria-pressed="${i.path === P.selected}"`}>
+      ${icon(i.is_dir ? 'folder' : 'file')}<span class="grow">${esc(i.name)}</span><span class="num">${esc(i.size_formatted)}</span>
+    </button>`).join('') || empty(none));
+  $('pickBtn').disabled = P.mode !== 'dir' && !P.selected;
+}
+
+function choose(path) {
+  P.result = path;
+  $('picker').close();
+}
+
+// ---- Menus behind "More" ----------------------------------------------------
+// Each item is [label, action, argument, dangerous?]; null draws a line.
+const MENUS = {
+  app: id => [
+    ['Open folder', 'openFolder', id],
+    ['Update', 'openUpdate', id],
+    ['Edit', 'openEdit', id],
+    null,
+    ['Remove', 'openRemove', id, true],
+  ],
+  found: key => [['Check details, then add', 'reviewFound', key], ['Ignore', 'ignoreFound', key]],
+  git: () => [
+    ['Commit only', 'git', 'commit'],
+    ['Push', 'git', 'push'],
+    ['Pull with rebase', 'git', 'rebase'],
+    ['Fetch', 'git', 'fetch'],
+    null,
+    ['Show changes', 'git', 'diff'],
+    ['Status', 'git', 'status'],
+    ['History', 'git', 'log'],
+    null,
+    ['Save GNOME settings here', 'gnome', 'gnome-out'],
+    ['Load GNOME settings', 'gnome', 'gnome-in'],
+    null,
+    ['Force push', 'git', 'force_push', true],
+    ['Pull and drop my changes', 'git', 'pull_overwrite', true],
+  ],
+  stowAll: () => [
+    ['Test all (changes nothing)', 'stow', 'test:__all__'],
+    ['Restow all', 'stow', 'restow:__all__'],
+    ['Adopt existing files', 'stow', 'adopt:__all__'],
+    null,
+    ['Unstow all', 'stow', 'unstow:__all__', true],
+  ],
+  pkg: name => [
+    [S.openPkgs.has(name) ? 'Hide files' : 'Show files', 'pkgFiles', name],
+    ['Test (changes nothing)', 'stow', `test:${name}`],
+    ['Restow', 'stow', `restow:${name}`],
+    ['Adopt existing files', 'stow', `adopt:${name}`],
+    // A partly stowed package offers Stow on its row, so Unstow lives here.
+    ...(S.dot.packages.find(p => p.name === name)?.status === 'partial' ? [['Unstow', 'stow', `unstow:${name}`]] : []),
+  ],
+};
+
+let menuClosed = { from: null, at: 0 };
+
+function openMenu(from) {
+  if (menuClosed.from === from && Date.now() - menuClosed.at < 250) return; // this click just closed it
+  const menu = $('menu');
+  menu.innerHTML = MENUS[from.dataset.menu](from.dataset.arg).map(item => (item
+    ? `<button type="button" data-do="${item[1]}" data-arg="${esc(item[2])}" class="${item[3] ? 'bad' : ''}">${esc(item[0])}</button>` : '<hr>')).join('');
+  menu.from = from;
+  menu.showPopover();
+  const at = from.getBoundingClientRect();
+  const fits = at.bottom + 4 + menu.offsetHeight < innerHeight;
+  menu.style.top = `${Math.max(8, fits ? at.bottom + 4 : at.top - 4 - menu.offsetHeight)}px`;
+  menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`;
+  menu.querySelector('button').focus();
+}
+
+// ---- Everything a control can do --------------------------------------------
+const ACTIONS = {
+  close: (_, el) => el.closest('dialog').close(),
+
+  // Dashboard
+  procSort: by => { S.procSort = by; renderProcesses(); },
+
+  // Cleaner
+  rescan: scanCleaner,
+  clean: cleanPicked,
+  cleanPick: (id, el) => { S.cleanPicked[el.checked ? 'add' : 'delete'](id); renderCleaner(); },
+  cleanAll: (_, el) => {
+    S.cleanPicked = new Set(el.checked ? S.clean.targets.filter(t => t.safe_to_clean).map(t => t.id) : []);
+    renderCleaner();
+  },
+  copySudo: async () => { await navigator.clipboard.writeText($('sudoCmd').textContent); toast('Copied.'); },
+  sudoDone: async () => { $('sudoDlg').close(); await scanCleaner(); },
+
+  // Portable apps
+  renderApps,
+  appPart: part => { S.appPart = part; renderApps(); },
+  launch: async id => { await must(`apps/${id}/launch`, {}); toast(`Opening ${appById(id).display_name}.`); },
+  openFolder: id => must(`apps/${id}/open-folder`, {}),
+  restoreApp: async id => { await must(`apps/${id}/edit`, { ignored: false }); await loadApps(); },
+  restoreFound: async key => { await must('discovered/unignore', { key }); await loadApps(); },
+  ignoreFound: async key => {
+    await must('discovered/ignore', { key, display_name: foundByKey(key).display_name });
+    await loadApps();
+  },
+  addFound: async key => {
+    const { app } = await must('discovered/add', foundByKey(key));
+    toast(`Added ${app.display_name}.`);
+    await loadApps();
+  },
+  addAllFound: async () => {
+    const list = S.found.filter(f => !f.ignored);
+    if (!await ask(`Add ${plural(list.length, 'app')}?`, list.map(f => f.display_name).join(', '), 'Add all')) return;
+    const failed = [];
+    for (const f of list) await must('discovered/add', f).catch(e => failed.push(`${f.display_name}: ${e.message}`));
+    if (failed.length) toast(`Not added: ${failed.join('; ')}`, true);
+    if (failed.length < list.length) toast(`Added ${plural(list.length - failed.length, 'app')}.`);
+    await loadApps();
+  },
+  reviewFound: async key => {
+    const f = foundByKey(key);
+    if (f.is_tarball_archive && f.archive_path) {
+      ACTIONS.openInstall();
+      $('inArchive').value = f.archive_path;
+      await ACTIONS.inspect();
+      return;
+    }
+    ACTIONS.openAdd();
+    $('adDir').value = f.install_path;
+    fillAdd(f);
+  },
+
+  openInstall: () => {
+    $('installDlg').querySelector('form').reset();
+    $('inInfo').hidden = true;
+    openForm('installDlg');
+  },
+  inspect: async () => {
+    const path = $('inArchive').value.trim();
+    $('inInfo').hidden = !path;
+    if (!path) return;
+    $('inInfo').textContent = 'Reading the archive…';
+    try {
+      const a = await api('apps/inspect', { archive_path: path });
+      if ($('inArchive').value.trim() !== path) return; // another archive was chosen meanwhile
+      $('inInfo').textContent = `${size(a.archive_size_bytes)} · ${plural(a.total_files, 'file')} · ${plural(a.executables.length, 'program')} found`;
+      $('inName').value = a.guessed_display_name || '';
+      $('inSlug').value = a.guessed_name || '';
+      $('inVersion').value = a.guessed_version || '';
+      $('inDest').value = a.default_install_path || '';
+    } catch (e) {
+      $('inInfo').textContent = e.message;
+    }
+  },
+  install: async () => {
+    const { app } = await must('apps/install', {
+      archive_path: $('inArchive').value.trim(),
+      name: $('inSlug').value.trim() || slug($('inName').value),
+      display_name: $('inName').value.trim(),
+      version: $('inVersion').value.trim() || '1.0.0',
+      description: $('inDesc').value.trim(),
+      category: 'Utility',
+      install_path: $('inDest').value.trim(),
+      create_desktop: $('inMenu').checked,
+      create_bin_symlink: $('inCmd').checked,
+      flatten_wrapper: $('inFlatten').checked,
+      terminal: $('inTerminal').checked,
+    });
+    $('installDlg').close();
+    toast(`Installed ${app.display_name}.`);
+    S.appPart = 'installed';
+    await loadApps();
+  },
+
+  openAdd: () => { $('addDlg').querySelector('form').reset(); openForm('addDlg'); },
+  detect: async () => {
+    const path = $('adDir').value.trim();
+    if (!path) return;
+    const found = await api('apps/auto-resolve', { path });
+    if (found.error) throw new Error(found.error);
+    if ($('adDir').value.trim() === path) fillAdd(found);
+  },
+  add: async () => {
+    const { app } = await must('apps/register', {
+      name: $('adSlug').value.trim() || slug($('adName').value),
+      display_name: $('adName').value.trim(),
+      install_path: $('adDir').value.trim(),
+      executable_path: $('adExec').value.trim(),
+      version: $('adVersion').value.trim() || '1.0.0',
+      description: $('adDesc').value.trim(),
+      category: 'Utility',
+      icon_path: $('adIcon').value.trim(),
+      create_desktop: $('adMenu').checked,
+      create_bin_symlink: $('adCmd').checked,
+    });
+    $('addDlg').close();
+    toast(`Added ${app.display_name}.`);
+    S.appPart = 'installed';
+    await loadApps();
+  },
+
+  openUpdate: id => {
+    S.app = appById(id);
+    $('updateDlg').querySelector('form').reset();
+    $('updateT').textContent = `Update ${S.app.display_name} ${S.app.version || ''}`;
+    $('upSudo').hidden = !S.app.needs_sudo;
+    openForm('updateDlg');
+  },
+  guessVersion: () => {
+    const found = $('upArchive').value.match(/[-_.]v?(\d+(\.\d+)+)/);
+    if (found) $('upVersion').value = found[1];
+  },
+  updateApp: async () => {
+    const { app } = await must(`apps/${S.app.id}/update`, {
+      archive_path: $('upArchive').value.trim(),
+      version: $('upVersion').value.trim() || null,
+      flatten_wrapper: $('upFlatten').checked,
+    });
+    $('updateDlg').close();
+    toast(`Updated ${app.display_name}.`);
+    await loadApps();
+  },
+
+  openEdit: id => {
+    const a = S.app = appById(id);
+    $('edName').value = a.display_name;
+    $('edVersion').value = a.version || '';
+    $('edExec').value = a.executable_path || '';
+    $('edIcon').value = a.icon_path || '';
+    $('edNotes').value = a.notes || '';
+    $('edMenu').checked = !!a.desktop_entry_path;
+    $('edCmd').checked = !!a.symlink_path;
+    $('edTerminal').checked = !!a.terminal;
+    openForm('editDlg');
+  },
+  editApp: async () => {
+    const a = S.app;
+    await must(`apps/${a.id}/edit`, {
+      display_name: $('edName').value.trim(),
+      version: $('edVersion').value.trim(),
+      executable_path: $('edExec').value.trim(),
+      icon_path: $('edIcon').value.trim(),
+      terminal: $('edTerminal').checked,
+      notes: $('edNotes').value.trim(),
+    });
+    if ($('edMenu').checked !== !!a.desktop_entry_path) await must(`apps/${a.id}/toggle-shortcut`, { type: 'desktop', enable: $('edMenu').checked });
+    if ($('edCmd').checked !== !!a.symlink_path) await must(`apps/${a.id}/toggle-shortcut`, { type: 'symlink', enable: $('edCmd').checked });
+    $('editDlg').close();
+    toast('Saved.');
+    await loadApps();
+  },
+
+  openRemove: id => {
+    const a = S.app = appById(id);
+    $('removeDlg').querySelector('form').reset();
+    $('removeT').textContent = `Remove ${a.display_name}?`;
+    $('rmFilesText').textContent = `Delete ${short(a.install_path)} (${a.size_formatted})`;
+    $('rmSudo').hidden = !a.needs_sudo;
+    openForm('removeDlg');
+  },
+  removeApp: async () => {
+    const query = `delete_files=${$('rmFiles').checked}&delete_desktop=${$('rmMenu').checked}&delete_symlink=${$('rmCmd').checked}`;
+    await must(`apps/${S.app.id}?${query}`, undefined, 'DELETE');
+    $('removeDlg').close();
+    toast(`Removed ${S.app.display_name}.`);
+    await loadApps();
+  },
+
+  // AI
+  aiPart: async part => {
+    S.aiPart = part;
+    press('aiPart', part);
+    $('aiSkills').hidden = part !== 'skills';
+    $('aiStorage').hidden = part !== 'storage';
+    await (part === 'skills' ? loadSkills() : loadAiStorage());
+  },
+  renderSkills,
+  skill: async (key, el) => {
+    try {
+      await must('ai/skills/toggle', { key, active: el.checked });
+    } finally {
+      await loadSkills();
+    }
+  },
+  skillGroup: async arg => {
+    const on = arg.startsWith('on:');
+    await must('ai/skills/toggle', { category: arg.slice(arg.indexOf(':') + 1), active: on });
+    await loadSkills();
+  },
+  skillsFolder: async () => {
+    const path = await pick('dir', S.skillsRoot);
+    if (!path) return;
+    await must('ai/skills/source', { skills_root: path });
+    await loadSkills();
+  },
+  deleteModel: async id => {
+    const m = S.aiStorage.models.find(x => x.id === id);
+    if (!await ask(`Delete ${m.name}?`, `This frees ${m.size_formatted}.`, 'Delete', true)) return;
+    await must('ai/storage/delete', { model_id: id });
+    toast(`Deleted ${m.name}.`);
+    await loadAiStorage();
+  },
+  deleteLogs: async id => {
+    const w = S.aiStorage.workspaces.find(x => x.id === id);
+    if (!await ask(`Delete ${w.name}?`, `${w.description || ''} This frees ${w.size_formatted} and cannot be undone.`.trim(), 'Delete', true)) return;
+    await must('ai/storage/clean', { workspace_id: id });
+    toast(`Deleted ${w.name}.`);
+    await loadAiStorage();
+  },
+
+  // Dotfiles
+  renderPackages,
+  stow,
+  git,
+  commitPush: () => git('commit_push'),
+  pkgFiles: name => { S.openPkgs[S.openPkgs.has(name) ? 'delete' : 'add'](name); renderPackages(); },
+  gnome: async command => {
+    if (command === 'gnome-in' && !await ask('Load GNOME settings?', 'This replaces your current GNOME settings with the saved ones.', 'Load')) return;
+    const result = await api('dotfiles/run', { command });
+    if (result.success) toast(command === 'gnome-in' ? 'GNOME settings loaded.' : 'GNOME settings saved.');
+    else showOutput('GNOME settings: something went wrong', result);
+    await loadDotfiles();
+  },
+  dotFolder: async () => {
+    const path = await pick('dir', S.dot?.exists ? S.dot.repo_path : '~');
+    if (!path) return;
+    await must('dotfiles/config', { repo_path: path, persist: true });
+    await loadDotfiles();
+  },
+
+  // AgentBlock
+  abFolder: async () => { const path = await pick('dir'); if (path) await agentblock('add_folder', path); },
+  abChange: async old => { const path = await pick('dir', old); if (path) await agentblock('change_folder', path, old); },
+  abTest: path => agentblock('test_folder', path),
+  abRemove: arg => agentblock(`remove_${arg.slice(0, arg.indexOf(':'))}`, arg.slice(arg.indexOf(':') + 1)),
+  abClaude: async (_, el) => {
+    try {
+      await agentblock('set_claude', el.checked ? 'on' : 'off');
+    } catch (e) {
+      el.checked = !el.checked;
+      throw e;
+    }
+  },
+  abApp: async () => {
+    const typed = $('abAppInput').value.trim().toLowerCase();
+    const found = S.ab.available_apps.filter(a => [abLabel(a), a.name, a.id].some(s => s.toLowerCase() === typed));
+    if (found.length !== 1) throw new Error('Pick one app from the list.');
+    await agentblock('add_app', found[0].id);
+    $('abAppInput').value = '';
+  },
+  abCmd: async () => { await agentblock('add_cmd', $('abCmdInput').value); $('abCmdInput').value = ''; },
+
+  // Settings
+  saveSettings,
+  tabShow: (id, el) => { S.options.tabs.find(t => t.id === id).visible = el.checked; return saveSettings(); },
+  tabUp: id => {
+    const tabs = S.options.tabs;
+    const i = tabs.findIndex(t => t.id === id);
+    [tabs[i - 1], tabs[i]] = [tabs[i], tabs[i - 1]];
+    return saveSettings();
+  },
+  resetSettings: async () => {
+    if (!await ask('Reset settings?', 'Theme, menu and folder choices go back to how they were at first.', 'Reset')) return;
+    S.options = (await must('options', { action: 'reset' })).options;
+    applyTheme();
+    renderTabs();
+    renderSettings();
+  },
+  update: async () => {
+    toast('Updating…');
+    const result = await api('self-update', {});
+    if (result.success) toast('Updated. Quit and open Clinux again to use the new version.');
+    else showOutput('The update failed', result);
+  },
+  quit: async () => {
+    if (!await ask('Quit Clinux?', 'You can close this tab afterwards.', 'Quit')) return;
+    await api('shutdown', { quit: true });
+    clearInterval(heartbeat);
+    clearInterval(refresher);
+    document.body.innerHTML = '<main><p class="empty">Clinux is closed. You can close this tab.</p></main>';
+  },
+
+  // File picker
+  browse: async arg => {
+    const [id, mode, near] = arg.split(':');
+    const path = await pick(mode, $(id).value.trim() || (near && $(near).value.trim()));
+    if (!path) return;
+    $(id).value = path;
+    $(id).dispatchEvent(new Event('change', { bubbles: true }));
+  },
+  pickOpen: async path => {
+    await browse(path);
+    if (!$('picker').contains(document.activeElement)) $('pickEntries').querySelector('button')?.focus();
+  },
+  pickFile: path => { P.selected = path; renderPicker(); },
+  pickHidden: () => browse(P.data.current_path),
+  pickChoose: () => choose(P.mode === 'dir' ? P.data.current_path : P.selected),
+  renderPicker,
+};
+
+function fillAdd(f) {
+  if (f.display_name) $('adName').value = f.display_name;
+  if (f.name) $('adSlug').value = f.name;
+  if (f.version) $('adVersion').value = f.version;
+  if (f.executable_path) $('adExec').value = f.executable_path;
+  if (f.icon_path) $('adIcon').value = f.icon_path;
+  if (f.description) $('adDesc').value = f.description;
+}
+
+// ---- Wiring -----------------------------------------------------------------
+async function attempt(work) {
+  try {
+    await work();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+const busy = new WeakSet();
+
+// Runs an action once at a time per control, and shows its error where the user is looking.
+async function run(name, arg, el) {
+  if (busy.has(el)) return;
+  busy.add(el);
+  const slow = setTimeout(() => el.setAttribute('aria-busy', 'true'), 150);
+  const alert = el.matches('form') && el.querySelector('[role=alert]');
+  if (alert) alert.hidden = true;
+  try {
+    await ACTIONS[name](arg, el);
+  } catch (e) {
+    if (alert && el.closest('dialog').open) { alert.textContent = e.message; alert.hidden = false; }
+    else toast(e.message, true);
+  } finally {
+    clearTimeout(slow);
+    el.removeAttribute('aria-busy');
+    busy.delete(el);
+  }
+}
+
+document.addEventListener('click', e => {
+  if (e.target.matches('dialog')) { e.target.close(); return; } // the dark area around it
+  const menu = e.target.closest('[data-menu]');
+  if (menu) { openMenu(menu); return; }
+  const el = e.target.closest('[data-do]');
+  if (!el) return;
+  if (el.closest('#menu')) $('menu').hidePopover();
+  run(el.dataset.do, el.dataset.arg, el);
+});
+document.addEventListener('change', e => { if (e.target.dataset.change) run(e.target.dataset.change, e.target.dataset.arg, e.target); });
+document.addEventListener('input', e => { if (e.target.dataset.input) ACTIONS[e.target.dataset.input](); });
+document.addEventListener('submit', e => {
+  if (!e.target.dataset.submit) return;
+  e.preventDefault();
+  run(e.target.dataset.submit, undefined, e.target);
+});
+// An icon that cannot be loaded gives way to the drawn one behind it.
+document.addEventListener('error', e => { if (e.target.matches?.('.tile img')) e.target.remove(); }, true);
+document.addEventListener('toggle', e => {
+  if (e.target.dataset?.group && !$('skillSearch').value) S.groups[e.target.dataset.group] = e.target.open;
+}, true);
+
+$('menu').addEventListener('beforetoggle', e => {
+  if (e.newState === 'closed') menuClosed = { from: $('menu').from, at: Date.now() };
+});
+$('menu').addEventListener('keydown', e => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const items = [...$('menu').querySelectorAll('button')];
+  items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+});
+$('pickEntries').addEventListener('dblclick', e => {
+  const el = e.target.closest('[data-do=pickFile]');
+  if (el) choose(el.dataset.arg);
+});
+$('pickFilter').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault(); // Enter opens the first match instead of choosing the current folder
+  const first = pickerList()[0];
+  if (first && $('pickFilter').value) run(first.is_dir ? 'pickOpen' : 'pickFile', first.path, $('pickFilter'));
+});
+
+// ---- Start ------------------------------------------------------------------
+// Clinux opens this page with a key that allows AgentBlock changes. Keep it for other tabs.
+const key = location.hash.match(/^#key=([\w-]+)$/);
+if (key) {
+  localStorage.setItem('clinux_agentblock_key', key[1]);
+  history.replaceState(null, '', location.pathname);
+}
+
+// The server stops by itself soon after the last tab says goodbye.
+const client = JSON.stringify({ client_id: 'client_' + Math.random().toString(36).slice(2, 10) });
+const ping = () => fetch('/api/heartbeat', { method: 'POST', body: client }).catch(() => {});
+ping();
+const heartbeat = setInterval(ping, 3000);
+const refresher = setInterval(() => { if (S.tab === 'dashboard' && !document.hidden) loadProcesses().catch(() => {}); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
+window.addEventListener('pagehide', () => navigator.sendBeacon('/api/shutdown', client));
+
+attempt(async () => {
+  const [info, options] = await Promise.all([api('system-info'), api('options')]);
+  S.home = info.home;
+  S.options = options.options;
+  applyTheme();
+  window.addEventListener('hashchange', openPage);
+  openPage();
+});

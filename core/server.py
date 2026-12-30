@@ -2,6 +2,7 @@ import os
 import sys
 import json
 import re
+import secrets
 import subprocess
 import mimetypes
 import tempfile
@@ -25,6 +26,7 @@ from .cleaner import SystemCleaner
 from .disk_analyzer import DiskAnalyzer
 from .ai_manager import SkillManager, AIStorageManager, AIRuntimeDetector
 from .dotfiles_manager import DotfilesManager
+from .agentblock import AgentBlock
 
 import time
 import threading
@@ -107,6 +109,7 @@ class AppRequestHandler(BaseHTTPRequestHandler):
         self.skill_manager = SkillManager(skills_root=Path(skills_root)) if skills_root else SkillManager()
         self.ai_storage = AIStorageManager()
         self.dotfiles_manager = DotfilesManager(db=self.db)
+        self.agentblock = AgentBlock()
         super().__init__(*args, **kwargs)
 
     def log_message(self, format, *args):
@@ -202,6 +205,11 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             self._handle_api_ai_status()
         elif path == '/api/dotfiles/status':
             self._handle_api_dotfiles_status(query)
+        elif path == '/api/agentblock/status':
+            status = self.agentblock.status()
+            for app in status["apps"]:
+                app["icon_path"] = self.scanner.find_system_icon(app["icon"])
+            self._send_json(status)
         elif path == '/api/browse':
             self._handle_browse(query)
         else:
@@ -257,8 +265,7 @@ class AppRequestHandler(BaseHTTPRequestHandler):
         self._send_json({"stats": stats})
 
     def _handle_api_stats_disk(self):
-        disk_data = self.disk_analyzer.analyze()
-        self._send_json({"disk": disk_data})
+        self._send_json({"disk": self.disk_analyzer.usage()})
 
     def _handle_api_processes(self):
         try:
@@ -454,9 +461,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             {"name": "Home", "path": str(Path.home())},
             {"name": "Downloads", "path": str(Path.home() / "Downloads")},
             {"name": "Desktop", "path": str(Path.home() / "Desktop")},
-            {"name": "Local Opt (~/.local/opt)", "path": str(DEFAULT_OPT_DIR)},
-            {"name": "System Opt (/opt)", "path": "/opt"},
-            {"name": "Current Dir", "path": str(Path.cwd())}
+            {"name": "Portable apps", "path": str(DEFAULT_OPT_DIR)},
+            {"name": "/opt", "path": "/opt"}
         ]
         quick_links = [ql for ql in quick_links if Path(ql["path"]).exists()]
 
@@ -506,6 +512,8 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             self._handle_post_cleaner(body)
         elif path.startswith('/api/dotfiles'):
             self._handle_post_dotfiles(path, body)
+        elif path == '/api/agentblock/action':
+            self._handle_post_agentblock(body)
         else:
             self._send_error_json("Endpoint not found", status=404)
 
@@ -515,6 +523,10 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             if hasattr(self.server, 'record_heartbeat'):
                 self.server.record_heartbeat(client_id)
             self._send_json({"status": "alive", "timestamp": time.time()})
+
+        elif path == '/api/shutdown' and isinstance(body, dict) and body.get('quit'):
+            self._send_json({"status": "shutting_down"})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
 
         elif path == '/api/shutdown':
             client_id = body.get('client_id', 'default') if isinstance(body, dict) else 'default'
@@ -720,6 +732,16 @@ class AppRequestHandler(BaseHTTPRequestHandler):
             self._send_json(res)
         else:
             self._send_error_json(f"Unknown endpoint '{path}'", status=404)
+
+    def _handle_post_agentblock(self, body: Dict[str, Any]):
+        # Blocked apps can reach this server too. The key stops them from unblocking folders.
+        if not secrets.compare_digest(str(body.get('key', '')).encode(), self.server.agentblock_key.encode()):
+            self._send_error_json(
+                "This tab may not change AgentBlock. Click Quit, then open Clinux again.",
+                status=403)
+            return
+        self._send_json(self.agentblock.act(
+            str(body.get('action', '')), str(body.get('value', '')), str(body.get('old', ''))))
 
     def _handle_post_apps(self, path: str, body: Dict[str, Any]):
         if path == '/api/apps/inspect':
@@ -989,4 +1011,5 @@ def create_server(
         shutdown_timeout=shutdown_timeout,
         disconnect_grace=disconnect_grace,
     )
+    server.agentblock_key = secrets.token_urlsafe(24)
     return server

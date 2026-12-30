@@ -1,879 +1,412 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CLINUX 1.0 - System Utility & Package Manager</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clinux</title>
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/app.css?v=3.0">
+  <link rel="stylesheet" href="/static/app.css?v=4.2">
 </head>
-<body class="crt-mode">
+<body>
+<svg hidden>
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><path d="M4 20V11M10 20V4M16 20v-7M3 20h18"/></symbol>
+  <symbol id="i-cleaner" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+  <symbol id="i-ai" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol>
+  <symbol id="i-dotfiles" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5"/></symbol>
+  <symbol id="i-agentblock" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V6z"/></symbol>
+  <symbol id="i-options" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></symbol>
+  <symbol id="i-quit" viewBox="0 0 24 24"><path d="M12 3v8M6.5 6.5a8 8 0 1 0 11 0"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 9l3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><path d="M6 8v8M18 8c0 5-7 4-11.500 8.500M6 3.500a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400zM18 3.500a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400zM6 16.100a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400z"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-disk" viewBox="0 0 24 24"><path d="M4 14h16v6H4zM6 4h12l2 10H4zM16 17h1"/></symbol>
+  <symbol id="i-running" viewBox="0 0 24 24"><path d="M7 4l12 8-12 8z"/></symbol>
+</svg>
 
-  <!-- Main Physical Computer Utility Window -->
-  <div class="app-window" id="appWindow">
+<nav class="side" aria-label="Main">
+  <div class="brand"><img src="/static/icon.png" alt="">Clinux</div>
+  <div id="tabs"></div>
+  <a class="end" href="#options" data-tab="options"><svg class="i" aria-hidden="true"><use href="#i-options"/></svg>Settings</a>
+  <button data-do="quit"><svg class="i" aria-hidden="true"><use href="#i-quit"/></svg>Quit</button>
+</nav>
 
-    <!-- Titlebar Frame -->
-    <div class="window-titlebar">
-      <div class="titlebar-left">
-        <img src="/static/icon.png" alt="Clinux" class="titlebar-icon">
-        <span class="titlebar-title">CLINUX 1.0 — SYSTEM UTILITY & MANAGEMENT</span>
-      </div>
-      <div class="titlebar-controls">
-        <button class="win-btn win-btn-toggle" id="crtToggleBtn" onclick="app.toggleCRT()" title="Toggle CRT Terminal Monitor Effect">CRT: ON</button>
-        <button class="win-btn win-btn-toggle" id="themeToggleBtn" onclick="app.toggleTheme()" title="Toggle Color Palette">THEME</button>
-        <button class="win-btn" onclick="app.openHelpModal()" aria-label="Help" title="Help (?)">?</button>
-        <button class="win-btn" onclick="app.refreshAll()" aria-label="Refresh" title="Refresh">_</button>
-        <button class="win-btn" aria-label="Maximize" title="Maximize">□</button>
-        <button class="win-btn" onclick="app.closeWindow()" aria-label="Close application" title="Close application">X</button>
-      </div>
+<main>
+  <!-- Dashboard -->
+  <section id="view-dashboard" hidden>
+    <div class="head"><h1>Dashboard</h1></div>
+    <div class="panel">
+    <div class="figures">
+      <div><span class="note">Free disk space</span><strong id="diskFree">…</strong><span class="note small" id="diskUsed">&nbsp;</span></div>
+      <div><span class="note">Can be cleaned</span><strong id="dashJunk">…</strong><a class="small" href="#cleaner">Open Cleaner</a></div>
+      <div><span class="note">AI models and logs</span><strong id="dashAI">…</strong><a class="small" href="#ai" data-do="aiPart" data-arg="storage">Open Storage</a></div>
+    </div>
+    <progress id="diskBar" max="100" value="0" aria-label="Disk space used"></progress>
     </div>
 
-    <!-- Workspace Area (Sidebar + Main Panel Viewport) -->
-    <div class="window-workspace">
-
-      <!-- Left Sidebar Navigation Tree -->
-      <nav class="window-sidebar" id="sidebarNav">
-        <div class="sidebar-logo-box">
-          <div class="sidebar-logo-text">CLINUX 1.0</div>
-          <div class="sidebar-logo-sub">SYS UTILITY 1998</div>
-        </div>
-
-        <div class="nav-category">SYSTEM</div>
-        <div id="sidebarModulesTree"></div>
-
-        <div class="sidebar-divider"></div>
-        <div class="nav-item" id="navOptions" onclick="app.setTab('options')">
-          <span>Options</span>
-        </div>
-        <div class="nav-item" id="navAbout" onclick="app.openAboutModal()">
-          <span>About</span>
-        </div>
-        <div class="nav-item" id="navQuit" onclick="app.quitApp()">
-          <span>Quit</span>
-        </div>
-
-        <div class="sidebar-divider"></div>
-        <div style="font-size:10px; color:var(--text-muted); padding:4px;">
-          <div>KEYS:</div>
-          <div><span class="key-hint">↑</span><span class="key-hint">↓</span> Navigate</div>
-          <div><span class="key-hint">ENTER</span> Select</div>
-          <div><span class="key-hint">?</span> Help</div>
-          <div><span class="key-hint">/</span> Search</div>
-        </div>
-      </nav>
-
-      <!-- Right Main Panel Viewport -->
-      <main class="window-viewport" id="mainViewport">
-
-        <!-- Discovered Banner Notification -->
-        <div id="discoveredBanner" class="retro-panel" style="display:none; border-color:var(--c-warning-yellow); margin-top:0;">
-          <div class="retro-panel-title" style="color:var(--c-warning-yellow);">UNMANAGED PORTABLE APPS DETECTED</div>
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <div>
-              <strong id="discoveredBannerTitle">System scan found unmanaged apps on your filesystem</strong>
-              <div id="discoveredBannerText" style="color:var(--text-muted); font-size:11px;">Detected binaries in /opt or ~/.local/share/applications ready for manager indexing.</div>
-            </div>
-            <div style="display:flex; gap:6px;">
-              <button class="retro-btn retro-btn-warn" onclick="app.setTab('discovered')">Review (<span id="discoveredCountPill">0</span>)</button>
-              <button class="retro-btn retro-btn-green" onclick="app.addAllDiscovered()">1-Click Import</button>
-              <button class="retro-btn" onclick="app.dismissDiscoveredBanner()">Dismiss</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- VIEW 1: SYSTEM DASHBOARD -->
-        <div id="dashboardView" style="display:flex; flex-direction:column; gap:12px; margin-top:0;">
-          <!-- Top Controls Toolbar -->
-          <div class="action-toolbar" style="margin-top:0;">
-            <button class="retro-btn retro-btn-green" onclick="app.refreshTopProcesses()">[ ⟳ REFRESH PROCESSES ]</button>
-            <button class="retro-btn retro-btn-warn" id="btnScanDisk" onclick="app.loadDiskUsageOnDemand()">[ ⛁ SCAN DISK USAGE ]</button>
-            <div style="flex:1;"></div>
-            <span style="font-size:11px; color:var(--text-muted); font-family:monospace; letter-spacing:1px;">RESOURCE &amp; CAPACITY MONITOR</span>
-          </div>
-
-          <!-- Storage & Capacity Stat Panel -->
-          <div class="retro-panel" style="margin-top:4px;">
-            <div class="retro-panel-title">STORAGE &amp; CAPACITY</div>
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">
-              <div class="retro-stat-card">
-                <div class="retro-stat-label">PRIMARY DISK USAGE</div>
-                <div class="retro-stat-value" id="dashDiskUsageStr">Unscanned</div>
-                <div class="retro-stat-desc" id="dashDiskSub">Click [Scan Disk Usage] to load</div>
-              </div>
-              <div class="retro-stat-card">
-                <div class="retro-stat-label">AI &amp; AGENT STORAGE</div>
-                <div class="retro-stat-value" style="color:var(--c-terminal-green-bright);" id="dashAIModelSize">--</div>
-                <div class="retro-stat-desc">HuggingFace, Ollama &amp; agent workspaces</div>
-              </div>
-              <div class="retro-stat-card">
-                <div class="retro-stat-label">RECLAIMABLE JUNK</div>
-                <div class="retro-stat-value" style="color:var(--c-warning-yellow);" id="dashCleanerSize">--</div>
-                <div class="retro-stat-desc">Package, build &amp; app cache files</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Top CPU & RAM Process Tables -->
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:12px; margin-top:4px;">
-            <!-- Top CPU Table -->
-            <div class="retro-panel" style="margin-top:0;">
-              <div class="retro-panel-title" style="color:var(--c-warning-yellow);">TOP PROCESSES (CPU)</div>
-              <div style="overflow-x:auto;">
-                <table class="retro-table" style="width:100%;">
-                  <thead>
-                    <tr>
-                      <th style="width:60px;">PID</th>
-                      <th>APP / COMMAND</th>
-                      <th style="width:65px; text-align:right;">CPU %</th>
-                      <th style="width:65px; text-align:right;">RAM %</th>
-                    </tr>
-                  </thead>
-                  <tbody id="topCpuTable">
-                    <tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:16px;">Loading processes...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <!-- Top RAM Table -->
-            <div class="retro-panel" style="margin-top:0;">
-              <div class="retro-panel-title" style="color:var(--c-terminal-green-bright);">TOP PROCESSES (MEMORY)</div>
-              <div style="overflow-x:auto;">
-                <table class="retro-table" style="width:100%;">
-                  <thead>
-                    <tr>
-                      <th style="width:60px;">PID</th>
-                      <th>APP / COMMAND</th>
-                      <th style="width:65px; text-align:right;">RAM %</th>
-                      <th style="width:85px; text-align:right;">MEMORY</th>
-                    </tr>
-                  </thead>
-                  <tbody id="topMemTable">
-                    <tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:16px;">Loading processes...</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- VIEW 2: SYSTEM CLEANER -->
-        <div id="cleanerView" class="retro-panel" style="display:none; flex-direction:column; gap:12px; margin-top:0;">
-          <div class="action-toolbar" style="margin-top:0;">
-            <button class="retro-btn retro-btn-green" id="cleanSelectedBtn" onclick="app.cleanSelectedCaches()">[ C ] CLEAN SELECTED (<span id="cleanSelectedSizeStr">0 B</span>)</button>
-            <button class="retro-btn" id="cleanerRescanBtn" onclick="app.scanCleaner(true)">[ R ] RE-SCAN</button>
-            <button class="retro-btn" onclick="app.toggleSelectAllCleaner()">[ T ] TOGGLE ALL</button>
-          </div>
-
-          <div id="cleanerSections" style="display:flex; flex-direction:column; gap:12px;">
-            <!-- Dynamically Rendered Panel Sections -->
-          </div>
-        </div>
-
-        <!-- VIEW 3: PORTABLE APPS -->
-        <div id="appsView" style="display:none; flex-direction:column; gap:10px;">
-          <!-- Controls Bar -->
-          <div class="action-toolbar" id="controlsBar">
-            <div style="display:flex; gap:4px;">
-              <button class="retro-btn pressed" id="tabAllApps" onclick="app.setTab('all')">ALL APPS (<span id="countAllApps">0</span>)</button>
-              <button class="retro-btn" id="tabIgnored" onclick="app.setTab('ignored')">IGNORED (<span id="countIgnored">0</span>)</button>
-            </div>
-            <div style="flex:1;"></div>
-            <button class="retro-btn retro-btn-green" onclick="app.openInstallWizard()">+ INSTALL TARBALL</button>
-            <button class="retro-btn" onclick="app.openRegisterModal()">+ REGISTER EXISTING</button>
-            <select id="sortSelect" class="retro-input" onchange="app.setSort(this.value)">
-              <option value="name_asc">Sort: Name (A-Z)</option>
-              <option value="name_desc">Sort: Name (Z-A)</option>
-              <option value="size_desc">Sort: Largest Size</option>
-            </select>
-          </div>
-
-          <!-- Apps Grid Container -->
-          <div id="appsGrid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(360px, 1fr)); gap:10px;">
-            <!-- Dynamically populated -->
-          </div>
-        </div>
-
-        <!-- VIEW 4: AI & SKILLS -->
-        <div id="aiView" style="display:none; flex-direction:column; gap:10px;">
-          <div class="action-toolbar">
-            <button class="retro-btn pressed" id="aiTabSkills" onclick="app.setAISubTab('skills')">AGENT SKILLS (<span id="aiSkillsCount">0</span>)</button>
-            <button class="retro-btn" id="aiTabStorage" onclick="app.setAISubTab('storage')">STORAGE & MODELS (<span id="aiStorageTotal">0 B</span>)</button>
-            <div style="flex:1;"></div>
-            <div id="aiSkillsActions" style="display:flex; gap:6px;">
-              <input type="text" id="aiSkillSearch" class="retro-input" placeholder="Filter skills..." oninput="app.filterSkills(this.value)">
-              <select id="aiCategoryFilter" class="retro-input" onchange="app.filterSkillCategory(this.value)">
-                <option value="all">All Categories</option>
-              </select>
-              <button class="retro-btn" onclick="app.rescanAI()">SCAN</button>
-            </div>
-          </div>
-
-          <!-- Skills Section -->
-          <div id="aiSkillsSection">
-            <div class="retro-panel" style="margin-top:0; margin-bottom:8px;">
-              <div class="retro-panel-title">SHARED SKILLS LIBRARY</div>
-              <div style="display:flex; gap:12px; align-items:center;">
-                <input type="text" id="aiSkillsRoot" class="retro-input" style="flex:1;" placeholder="Path containing categories and active_skills">
-                <button class="retro-btn" onclick="app.saveAISkillsRoot()">USE PATH</button>
-                <div style="flex:1;"></div>
-                <button class="retro-btn retro-btn-green" onclick="app.bulkToggleCurrentCategory(true)">Enable Category</button>
-                <button class="retro-btn" onclick="app.bulkToggleCurrentCategory(false)">Disable Category</button>
-              </div>
-              <div style="margin-top:6px; font-size:11px; color:var(--text-muted);">Enabled skills are symlinked into <code>active_skills</code>; Claude, Antigravity, Gemini, and Codex folders mirror it automatically.</div>
-            </div>
-
-            <div id="aiSkillsGrid" style="display:flex; flex-direction:column; gap:12px;">
-              <!-- Dynamically populated -->
-            </div>
-          </div>
-
-          <!-- Storage & Models Section -->
-          <div id="aiStorageSection" style="display:none;">
-            <div class="retro-panel" style="margin-top:0;">
-              <div class="retro-panel-title">DOWNLOADED AI MODELS & WEIGHTS</div>
-              <div id="aiModelsList"></div>
-            </div>
-            <div class="retro-panel">
-              <div class="retro-panel-title">AGENT SESSION LOGS & WORKSPACES</div>
-              <div id="aiWorkspacesList"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- VIEW 5: DOTFILES MANAGER (REBUILT) -->
-        <div id="dotfilesView" style="display:none; flex-direction:column; gap:10px;">
-          <!-- Path & Status Bar -->
-          <div class="retro-panel" style="margin-top:0;">
-            <div class="retro-panel-title">DOTFILES CONFIGURATION & REPO PATH</div>
-            <div style="display:flex; flex-direction:column; gap:8px;">
-              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                <label style="font-weight:bold; min-width:90px;">DOTFILES DIR:</label>
-                <input type="text" id="dotfilesRepoInput" class="retro-input" style="flex:1; min-width:240px;" placeholder="~/.dotfiles">
-                <button class="retro-btn" onclick="app.browseDotfilesDir()">Browse...</button>
-                <button class="retro-btn retro-btn-green" onclick="app.saveDotfilesPath()">Set & Scan</button>
-                <button class="retro-btn" onclick="app.fetchDotfilesStatus(true)">Refresh</button>
-              </div>
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-size:12px; border-top:1px dashed var(--c-shadow); padding-top:6px;">
-                <div>
-                  <strong>REPO:</strong> <span id="dotfilesHeroTitle" style="color:var(--c-warm-beige);">~/.dotfiles</span> |
-                  <strong>TARGET:</strong> <span id="dotfilesTargetDir" style="color:var(--c-warm-beige);">~</span> |
-                  <strong>STOW:</strong> <span id="dotfilesStowBadge" style="color:var(--c-terminal-green-bright);">Checking...</span> |
-                  <strong>GIT:</strong> <span id="dotfilesGitBadge" style="color:var(--c-terminal-green-bright);">Checking...</span>
-                </div>
-                <div>
-                  <strong>STATUS:</strong> <span id="dotfilesHeroStatus" style="color:var(--c-terminal-green);">Ready</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Main 2-Column Grid: Controls on Left, Packages Explorer on Right -->
-          <div style="display:grid; grid-template-columns:360px 1fr; gap:10px; align-items:start;">
-            <!-- Left Column: Stow & Git Controls -->
-            <div style="display:flex; flex-direction:column; gap:10px;">
-              <!-- Stow Control Panel -->
-              <div class="retro-panel" style="margin-top:0;">
-                <div class="retro-panel-title">GNU STOW CONTROLS</div>
-                <div style="display:flex; flex-direction:column; gap:8px;">
-                  <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11px; padding:2px 0;">
-                    <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"
-                           title="SIMULATE (-n)&#10;• WHAT IT DOES: Dry run. Checks symlink creation without making any changes to files or disk.&#10;• WHEN TO USE: Test for conflicts, permission errors, or missing directories before running real stow.">
-                      <input type="checkbox" id="chkStowSimulate"> Simulate (-n)
-                    </label>
-                    <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"
-                           title="ADOPT (--adopt)&#10;• WHAT IT DOES: Moves existing target files from ~ into your dotfiles package (overwriting package files with target files), then links back.&#10;• WHEN TO USE: When target file (e.g. ~/.bashrc) already exists on disk and you want to import/adopt its existing version into your dotfiles repo without conflict. (Warning: repo file is replaced with disk version).">
-                      <input type="checkbox" id="chkStowAdopt"> Adopt (--adopt)
-                    </label>
-                    <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"
-                           title="NO FOLDING (--no-folding)&#10;• WHAT IT DOES: Prevents Stow from symlinking entire parent directories. Instead creates actual directory tree and symlinks individual leaf files.&#10;• WHEN TO USE: In ~/.config or shared paths when multiple programs share subdirectories, so installing one package does not swallow whole config folders.">
-                      <input type="checkbox" id="chkStowNoFolding"> No Folding
-                    </label>
-                    <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"
-                           title="DOT-PREFIX (--dotfiles)&#10;• WHAT IT DOES: Translates leading 'dot-' prefix in filenames to '.' (e.g. 'dot-bashrc' in repo installs as '.bashrc' in ~).&#10;• WHEN TO USE: When dotfile repo names files like 'dot-gitconfig' so they stay visible (unhidden) inside Git repository.">
-                      <input type="checkbox" id="chkStowDotfilesFlag"> Dot-prefix
-                    </label>
-                  </div>
-                  <div style="display:flex; flex-wrap:wrap; gap:6px; border-top:1px dashed var(--c-shadow); padding-top:6px;">
-                    <button class="retro-btn retro-btn-green" onclick="app.runStow('stow', '__all__')" title="STOW ALL&#10;• WHAT IT DOES: Symlinks all packages from dotfiles repo into target (~).&#10;• WHEN TO USE: Initial setup on a new machine or applying complete configuration.">Stow All</button>
-                    <button class="retro-btn" onclick="app.runStow('restow', '__all__')" title="RESTOW ALL&#10;• WHAT IT DOES: Prunes broken links and recreates all symlinks for all packages.&#10;• WHEN TO USE: After renaming, moving, or deleting files in packages.">Restow All</button>
-                    <button class="retro-btn retro-btn-warn" onclick="app.runStow('unstow', '__all__')" title="UNSTOW ALL&#10;• WHAT IT DOES: Removes all symlinks created by Stow for all packages.&#10;• WHEN TO USE: Uninstalling dotfiles profile or reverting back to default system.">Unstow All</button>
-                    <button class="retro-btn" onclick="app.runStow('stow', '__all__', {simulate:true})" title="DRY RUN ALL&#10;• WHAT IT DOES: Simulates stowing all packages without touching filesystem.&#10;• WHEN TO USE: Preview changes and verify no conflicts exist.">Dry Run All</button>
-                  </div>
-                  <div style="border-top:1px dashed var(--c-shadow); padding-top:6px; display:flex; gap:6px;">
-                    <button class="retro-btn" style="flex:1;" onclick="app.runDotfilesCommand('gnome-out')" title="EXPORT GNOME&#10;• WHAT IT DOES: Dumps current GNOME desktop keybindings, extensions, and theme settings to dconf-settings.ini in dotfiles repo.&#10;• WHEN TO USE: Backup desktop preferences to git.">Export GNOME</button>
-                    <button class="retro-btn" style="flex:1;" onclick="app.runDotfilesCommand('gnome-in')" title="IMPORT GNOME&#10;• WHAT IT DOES: Loads GNOME desktop settings from dconf-settings.ini and applies them to current session.&#10;• WHEN TO USE: Restore saved shortcuts and theme on new setup.">Import GNOME</button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Git Control Panel -->
-              <div class="retro-panel" id="dotfilesGitPanel" style="margin-top:0;">
-                <div class="retro-panel-title">GIT VERSION CONTROL</div>
-                <div style="display:flex; flex-direction:column; gap:8px;">
-                  <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; font-size:11px;">
-                    <div><strong>BRANCH:</strong> <span id="dotfilesGitBranch" style="color:var(--c-terminal-green-bright);">-</span></div>
-                    <div><strong>AHEAD/BEHIND:</strong> +<span id="dotfilesGitAhead">0</span> / -<span id="dotfilesGitBehind">0</span></div>
-                    <div><strong>FILES:</strong> <span id="dotfilesGitModified">0</span> mod, <span id="dotfilesGitUntracked">0</span> untracked</div>
-                  </div>
-                  <div id="dotfilesGitLastCommit" style="font-size:11px; color:var(--c-warm-beige); background:var(--c-near-black); padding:4px 6px; border:1px solid var(--c-shadow); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                    Last commit: -
-                  </div>
-                  <div>
-                    <label style="font-size:11px; font-weight:bold;">Commit Message:</label>
-                    <div style="display:flex; gap:6px; margin-top:3px;">
-                      <input type="text" id="dotfilesCommitMsg" class="retro-input" style="flex:1;" placeholder="Commit message...">
-                    </div>
-                  </div>
-                  <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <label style="display:flex; align-items:center; gap:4px; font-size:11px; cursor:pointer; color:var(--c-warning-yellow);"
-                           title="FORCE PUSH (--force-with-lease)&#10;• WHAT IT DOES: Overwrites remote branch ONLY if nobody else pushed commits since your last pull (safe force push).&#10;• WHEN TO USE: After rewriting local history (rebase or amend) and needing to update remote without wiping teammate commits.">
-                      <input type="checkbox" id="chkGitForce"> Force Push (--force-with-lease)
-                    </label>
-                  </div>
-                  <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
-                    <button class="retro-btn retro-btn-green" style="grid-column: span 3;" onclick="app.runGit('commit_push')" title="COMMIT &amp; PUSH&#10;• WHAT IT DOES: Stages all modified/untracked files, commits with message, and pushes to remote repo.&#10;• WHEN TO USE: One-click backup of all dotfile changes.">Commit & Push</button>
-                    <button class="retro-btn" onclick="app.runGit('pull')" title="GIT PULL&#10;• WHAT IT DOES: Downloads and integrates remote changes.&#10;• WHEN TO USE: Pulling recent dotfile updates from another machine.">Pull</button>
-                    <button class="retro-btn" onclick="app.runGit('rebase')" title="GIT REBASE PULL&#10;• WHAT IT DOES: Pulls remote changes and replays your local commits on top (git pull --rebase).&#10;• WHEN TO USE: Keep linear git history and avoid merge commits when pulling.">Rebase</button>
-                    <button class="retro-btn retro-btn-warn" onclick="app.runGit('pull_overwrite')" title="PULL &amp; OVERWRITE (FORCE PULL)&#10;• WHAT IT DOES: Fetches remote and resets local repo completely (git fetch &amp;&amp; git reset --hard), discarding all local changes.&#10;• WHEN TO USE: Fix local conflicts by wiping local changes and forcing exact match with remote.">Force Pull</button>
-                    <button class="retro-btn" onclick="app.runGit('commit')" title="GIT COMMIT&#10;• WHAT IT DOES: Stages modified files and records local commit.&#10;• WHEN TO USE: Save snapshot without pushing to remote yet.">Commit</button>
-                    <button class="retro-btn" onclick="app.runGit('push')" title="GIT PUSH&#10;• WHAT IT DOES: Uploads local commits to remote branch.&#10;• WHEN TO USE: Sync committed changes to remote repository.">Push</button>
-                    <button class="retro-btn" onclick="app.runGit('diff')" title="GIT DIFF&#10;• WHAT IT DOES: Displays exact file differences between working tree and last commit.&#10;• WHEN TO USE: Review changes before committing.">Diff</button>
-                    <button class="retro-btn" onclick="app.runGit('fetch')" title="GIT FETCH&#10;• WHAT IT DOES: Downloads latest commits and branches from remote without modifying local files.&#10;• WHEN TO USE: Check what's new on remote safely.">Fetch</button>
-                    <button class="retro-btn" onclick="app.runGit('status')" title="GIT STATUS&#10;• WHAT IT DOES: Shows status of working tree and staged files.&#10;• WHEN TO USE: Check what files have been altered or added.">Status</button>
-                    <button class="retro-btn" onclick="app.runGit('log')" title="GIT LOG&#10;• WHAT IT DOES: Shows recent commit history.&#10;• WHEN TO USE: Inspect past revisions and commit messages.">Log</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Right Column: Stow Packages Explorer -->
-            <div class="retro-panel" style="margin-top:0; display:flex; flex-direction:column; min-height:480px;">
-              <div class="retro-panel-title" style="display:flex; justify-content:space-between; align-items:center;">
-                <span>PACKAGES EXPLORER [<span id="dotfilesPkgCount">0</span>]</span>
-                <span id="dotfilesStowedSummary" style="font-size:11px; color:var(--c-terminal-green-bright); font-weight:bold;">0 Stowed</span>
-              </div>
-              <div style="display:flex; gap:6px; margin-bottom:8px;">
-                <input type="text" id="dotfilesPkgSearch" class="retro-input" style="flex:1;" placeholder="Filter packages..." oninput="app.filterDotfilesPackages()">
-                <button class="retro-btn" style="padding:2px 8px; font-size:11px;" onclick="app.setDotfilesFilter('all')">All</button>
-                <button class="retro-btn" style="padding:2px 8px; font-size:11px;" onclick="app.setDotfilesFilter('stowed')">Stowed</button>
-                <button class="retro-btn" style="padding:2px 8px; font-size:11px;" onclick="app.setDotfilesFilter('unstowed')">Unstowed</button>
-              </div>
-              <div id="dotfilesPackagesList" style="display:flex; flex-direction:column; gap:6px; max-height:450px; overflow-y:auto; flex:1;">
-                <!-- Populated dynamically by app.js -->
-              </div>
-            </div>
-          </div>
-
-          <!-- Bottom Panel: Console Output -->
-          <div class="retro-panel">
-            <div class="retro-panel-title" style="display:flex; justify-content:space-between; align-items:center;">
-              <span>CONSOLE OUTPUT [<span id="dotfilesOutputBadge">Ready</span>]</span>
-              <button class="retro-btn" style="padding:2px 8px; font-size:10px;" onclick="app.clearDotfilesConsole()">Clear</button>
-            </div>
-            <pre id="dotfilesOutputConsole" class="terminal-box" style="max-height:180px; overflow-y:auto; white-space:pre-wrap; font-family:monospace; margin-bottom:0;">Ready.</pre>
-          </div>
-        </div>
-
-
-        <!-- VIEW 7: OPTIONS CONTROL PANEL -->
-        <div id="optionsView" class="retro-panel" style="display:none; flex-direction:column; gap:12px; margin-top:0;">
-          <div class="retro-panel-title">CLINUX OPTIONS CONTROL PANEL</div>
-
-          <!-- TAB CONFIGURATION -->
-          <div class="retro-panel" style="margin-top:0;">
-            <div class="retro-panel-title">TAB CONFIGURATION</div>
-            <div style="font-weight:bold; margin-bottom:6px; font-size:11px; color:var(--c-terminal-green-bright);">VISIBLE TABS</div>
-
-            <div id="optionsTabsList" class="terminal-box" style="display:flex; flex-direction:column; gap:4px; max-height:220px; overflow-y:auto; padding:6px;">
-              <!-- Populated dynamically by app.js -->
-            </div>
-
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:11px; color:var(--text-muted);">
-              <div>
-                <span class="key-hint">↑</span> <span class="key-hint">↓</span> Move &nbsp;&nbsp;
-                <span class="key-hint">SPACE</span> Toggle &nbsp;&nbsp;
-                <span class="key-hint">ENTER</span> Edit
-              </div>
-              <div>
-                Visible tabs: <strong style="color:var(--c-warm-beige);"><span id="optionsVisibleCount">7</span> / <span id="optionsTotalCount">10</span></strong>
-              </div>
-            </div>
-          </div>
-
-          <!-- APPEARANCE -->
-          <div class="retro-panel" style="margin-top:0;">
-            <div class="retro-panel-title">APPEARANCE</div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-              <div>
-                <label style="font-size:11px; font-weight:bold;">Theme</label>
-                <select id="optThemeSelect" class="retro-input" style="width:100%; margin-top:2px;">
-                  <option value="classic-green">Classic Green</option>
-                  <option value="amber-crt">Amber CRT</option>
-                  <option value="midnight">Midnight</option>
-                  <option value="high-contrast">High Contrast</option>
-                  <option value="monochrome">Monochrome</option>
-                </select>
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:bold;">Font</label>
-                <select id="optFontSelect" class="retro-input" style="width:100%; margin-top:2px;">
-                  <option value="bitmap">Bitmap</option>
-                  <option value="jetbrains">JetBrains Mono</option>
-                  <option value="monospace">System Monospace</option>
-                </select>
-              </div>
-              <div>
-                <label><input type="checkbox" id="optCrtEffects"> CRT Effects [ ON / OFF ]</label>
-              </div>
-              <div>
-                <label><input type="checkbox" id="optAnimations"> Animations [ ON / OFF ]</label>
-              </div>
-            </div>
-          </div>
-
-          <!-- BEHAVIOR -->
-          <div class="retro-panel" style="margin-top:0;">
-            <div class="retro-panel-title">BEHAVIOR</div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
-              <label><input type="checkbox" id="optConfirmDestructive" checked> Confirm destructive actions</label>
-              <label><input type="checkbox" id="optShowCommands" checked> Show commands before execution</label>
-              <label><input type="checkbox" id="optCreateBackups" checked> Create backups before changes</label>
-              <label><input type="checkbox" id="optStartDashboard" checked> Start on Dashboard</label>
-            </div>
-          </div>
-
-          <!-- MODULE SPECIFIC SETTINGS -->
-          <div class="retro-panel" style="margin-top:0;">
-            <div class="retro-panel-title">MODULE SPECIFIC SETTINGS</div>
-
-            <!-- CLEANER -->
-            <div style="border-bottom:1px dashed var(--c-shadow); padding-bottom:10px; margin-bottom:10px;">
-              <div style="font-weight:bold; color:var(--c-terminal-green-bright); margin-bottom:6px;">CLEANER</div>
-
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                <div>
-                  <div style="font-size:11px; font-weight:bold; color:var(--text-muted); margin-bottom:4px;">Package Managers</div>
-                  <div style="display:flex; flex-direction:column; gap:3px;">
-                    <label><input type="checkbox" id="optCleanerPacman" checked> Pacman</label>
-                    <label><input type="checkbox" id="optCleanerYay" checked> Yay</label>
-                    <label><input type="checkbox" id="optCleanerFlatpak" checked> Flatpak</label>
-                    <label><input type="checkbox" id="optCleanerApt" checked> APT</label>
-                    <label><input type="checkbox" id="optCleanerDnf"> DNF</label>
-                  </div>
-                </div>
-
-                <div>
-                  <div style="font-size:11px; font-weight:bold; color:var(--text-muted); margin-bottom:4px;">Developer Caches</div>
-                  <div style="display:flex; flex-direction:column; gap:3px;">
-                    <label><input type="checkbox" id="optCleanerPip" checked> Pip</label>
-                    <label><input type="checkbox" id="optCleanerUv" checked> uv</label>
-                    <label><input type="checkbox" id="optCleanerNpm" checked> Npm</label>
-                    <label><input type="checkbox" id="optCleanerCargo" checked> Cargo</label>
-                    <label><input type="checkbox" id="optCleanerConda" checked> Conda</label>
-                    <label><input type="checkbox" id="optCleanerR"> R</label>
-                  </div>
-                </div>
-              </div>
-
-              <div style="margin-top:8px; display:flex; gap:16px;">
-                <label><input type="checkbox" id="optCleanerReqConfirm" checked> Require confirmation</label>
-                <label><input type="checkbox" id="optCleanerShowSpace" checked> Show reclaimable space</label>
-              </div>
-            </div>
-          </div>
-
-          <!-- ACTION BUTTONS -->
-          <div style="display:flex; gap:10px; margin-top:4px;">
-            <button class="retro-btn retro-btn-green" onclick="app.applyOptions()" style="min-width:110px;">[ APPLY ]</button>
-            <button class="retro-btn" onclick="app.resetOptions()" style="min-width:110px;">[ RESET ]</button>
-          </div>
-        </div>
-
-        <!-- EMPTY STATE -->
-        <div id="emptyState" class="terminal-box" style="display:none; text-align:center; padding:24px;">
-          <h3 id="emptyStateTitle" style="color:var(--c-warning-yellow); margin-bottom:8px;">NO APPLICATIONS MANAGED YET</h3>
-          <p id="emptyStateDesc" style="margin-bottom:12px;">Install a .tar.gz / .tar.xz archive or register an existing folder.</p>
-          <div id="emptyStateActions" style="display:flex; justify-content:center; gap:8px;">
-            <button class="retro-btn retro-btn-green" onclick="app.openInstallWizard()">Install Tarball</button>
-            <button class="retro-btn" onclick="app.openRegisterModal()">Register Existing</button>
-          </div>
-        </div>
-
-      </main>
-    </div>
-
-    <!-- Bottom Status Bar -->
-    <div class="window-statusbar">
-      <div class="statusbar-left">
-        <span class="statusbar-segment">STATUS: <strong style="color:var(--c-dark-green);" id="statusIndicator">READY</strong></span>
-        <span class="statusbar-segment">| SYSTEM: <span id="statusUser">user</span>@<span id="statusHost">clinux</span></span>
-        <span class="statusbar-segment">| PYTHON 3.12</span>
-      </div>
-      <div class="statusbar-right">
-        <span>[?] Help</span>
-        <span>[Ctrl+K] Palette</span>
+    <div class="panel">
+    <div class="bar">
+      <h2><svg class="i" aria-hidden="true"><use href="#i-dashboard"/></svg>Top programs</h2>
+      <div class="seg" id="procSort">
+        <button data-do="procSort" data-arg="cpu">Processor</button>
+        <button data-do="procSort" data-arg="mem">Memory</button>
       </div>
     </div>
+    <table>
+      <thead><tr><th>Name</th><th class="num">Process ID</th><th class="num">Processor</th><th class="num">Memory</th></tr></thead>
+      <tbody id="procRows"></tbody>
+    </table>
+    </div>
+  </section>
 
-  </div>
+  <!-- Cleaner -->
+  <section id="view-cleaner" hidden>
+    <div class="head">
+      <h1>Cleaner</h1>
+      <button class="btn" data-do="rescan">Scan again</button>
+      <button class="btn main" id="cleanBtn" data-do="clean" disabled>Clean</button>
+    </div>
+    <div class="panel">
+    <label class="check total" id="cleanAllRow" hidden><input type="checkbox" id="cleanAll" data-change="cleanAll"> <span id="cleanTotal"></span></label>
+    <div class="rows" id="cleanRows"></div>
+    </div>
+  </section>
 
-  <!-- =========================================================================
-       MODALS
-       ========================================================================= -->
-
-  <!-- Install Wizard Modal -->
-  <div id="installModal" class="modal-backdrop">
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <span>INSTALL TARBALL APPLICATION</span>
-        <button class="win-btn" onclick="app.closeModal('installModal')" aria-label="Close dialog" title="Close dialog">X</button>
+  <!-- Portable apps -->
+  <section id="view-apps" hidden>
+    <div class="head">
+      <h1>Portable Apps</h1>
+      <button class="btn" data-do="openAdd">Add existing</button>
+      <button class="btn main" data-do="openInstall">Install from archive</button>
+    </div>
+    <div class="panel">
+    <div class="bar">
+      <div class="seg" id="appPart" style="margin-right:auto">
+        <button data-do="appPart" data-arg="installed">Installed</button>
+        <button data-do="appPart" data-arg="found">Found</button>
+        <button data-do="appPart" data-arg="ignored">Ignored</button>
       </div>
-      <div class="modal-body">
-        <div class="form-group" style="margin-bottom:10px;">
-          <label>Archive Local Path:</label>
-          <div style="display:flex; gap:6px;">
-            <input type="text" id="installArchivePath" class="retro-input" style="flex:1;" placeholder="/home/user/Downloads/app.tar.gz">
-            <button class="retro-btn" onclick="app.openFileBrowser('archive', 'installArchivePath', app.onArchiveSelectedFromBrowser)">Browse...</button>
-          </div>
-        </div>
+      <button class="btn" id="addAllBtn" data-do="addAllFound" hidden>Add all</button>
+      <input type="search" id="appSearch" data-input="renderApps" placeholder="Search" aria-label="Search apps">
+      <select id="appSort" data-change="renderApps" aria-label="Sort apps">
+        <option value="name">By name</option>
+        <option value="size">By size</option>
+      </select>
+    </div>
+    <div class="rows" id="appRows"></div>
+    </div>
+  </section>
 
-        <div id="inspectionPreviewBox" class="terminal-box" style="display:none; margin-bottom:10px;">
-          <div>Size: <span id="inspectArchiveSize">-</span> | Files: <span id="inspectFilesCount">-</span></div>
-          <div>Wrapper: <span id="inspectWrapper">-</span> | Binaries: <span id="inspectExecCount">-</span></div>
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-          <div>
-            <label>Display Name:</label>
-            <input type="text" id="installDisplayName" class="retro-input" style="width:100%;" placeholder="e.g. Visual Studio Code">
-          </div>
-          <div>
-            <label>Slug Name:</label>
-            <input type="text" id="installSlugName" class="retro-input" style="width:100%;" placeholder="e.g. vscode">
-          </div>
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-          <div>
-            <label>Version:</label>
-            <input type="text" id="installVersion" class="retro-input" style="width:100%;" placeholder="1.0.0">
-          </div>
-          <div>
-            <label>Description:</label>
-            <input type="text" id="installDescription" class="retro-input" style="width:100%;" placeholder="Summary...">
-          </div>
-        </div>
-
-        <div class="form-group" style="margin-bottom:10px;">
-          <label>Install Destination:</label>
-          <input type="text" id="installDestinationPath" class="retro-input" style="width:100%;" placeholder="~/.local/opt/app">
-        </div>
-
-        <div style="margin-bottom:10px;">
-          <label><input type="checkbox" id="installCreateDesktop" checked> Create Desktop Menu Shortcut (~/.local/share/applications/)</label><br>
-          <label><input type="checkbox" id="installCreateSymlink" checked> Create Terminal $PATH Symlink (~/.local/bin/)</label><br>
-          <label><input type="checkbox" id="installFlattenWrapper" checked> Flatten single top-level wrapper folder</label><br>
-          <label><input type="checkbox" id="installTerminal"> Interactive Terminal Tool</label>
-        </div>
-
-        <div style="display:none;">
-          <input type="text" id="installExecCustomPath">
-          <input type="text" id="installIconCustomPath">
-          <textarea id="installNotes"></textarea>
-          <div id="executableCandidateList"></div>
-          <div id="iconCandidateList"></div>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="retro-btn" onclick="app.closeModal('installModal')">Cancel</button>
-        <button class="retro-btn retro-btn-green" id="wizardSubmitBtn" onclick="app.submitInstall()">Install App</button>
+  <!-- AI -->
+  <section id="view-ai" hidden>
+    <div class="head">
+      <h1>AI &amp; Skills</h1>
+      <div class="seg" id="aiPart">
+        <button data-do="aiPart" data-arg="skills">Skills</button>
+        <button data-do="aiPart" data-arg="storage">Storage</button>
       </div>
     </div>
-  </div>
-
-  <!-- Register Modal -->
-  <div id="registerModal" class="modal-backdrop">
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <span>REGISTER EXISTING APPLICATION</span>
-        <button class="win-btn" onclick="app.closeModal('registerModal')" aria-label="Close dialog" title="Close dialog">X</button>
+    <div id="aiSkills">
+      <div class="bar">
+        <input type="search" id="skillSearch" data-input="renderSkills" placeholder="Search skills" aria-label="Search skills" style="flex:1 1 200px">
+        <span class="note small" id="skillsRoot"></span>
+        <button class="btn" data-do="skillsFolder">Change folder</button>
       </div>
-      <div class="modal-body">
-        <div style="margin-bottom:10px;">
-          <label>Installation Folder:</label>
-          <div style="display:flex; gap:6px;">
-            <input type="text" id="regInstallPath" class="retro-input" style="flex:1;" placeholder="/opt/myapp or ~/.local/opt/custom" onchange="app.onRegisterDirChanged()">
-            <button class="retro-btn" onclick="app.openFileBrowser('dir', 'regInstallPath', app.onRegisterDirChanged)">Browse...</button>
-            <button class="retro-btn retro-btn-green" onclick="app.onRegisterDirChanged()">Auto-Detect</button>
-          </div>
-        </div>
+      <div id="skillGroups"></div>
+    </div>
+    <div id="aiStorage" hidden>
+      <div class="panel">
+        <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-ai"/></svg>Models</h2></div>
+        <div class="rows" id="modelRows"></div>
+      </div>
+      <div class="panel">
+        <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>Chat history and logs</h2></div>
+        <div class="rows" id="logRows"></div>
+      </div>
+    </div>
+  </section>
 
-        <div style="margin-bottom:10px;">
-          <label>Executable Binary Path:</label>
-          <div id="regExecutableCandidateList"></div>
-          <input type="text" id="regExecutablePath" class="retro-input" style="width:100%;" placeholder="/opt/myapp/bin/myapp">
-        </div>
+  <!-- Dotfiles -->
+  <section id="view-dotfiles" hidden>
+    <div class="head">
+      <h1>Dotfiles</h1>
+      <span class="note small" id="dotRepo"></span>
+      <button class="btn" data-do="dotFolder">Change folder</button>
+    </div>
+    <div class="empty" id="dotMissing" hidden></div>
+    <div id="dotBody" hidden>
+      <div class="panel">
+      <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-git"/></svg>Git</h2><span class="note small" id="gitInfo"></span></div>
+      <form class="line" id="gitForm" data-submit="commitPush">
+        <input type="text" id="commitMsg" placeholder="What changed?" aria-label="Commit message" required>
+        <button class="btn main">Commit &amp; push</button>
+        <button type="button" class="btn" data-do="git" data-arg="pull">Pull</button>
+        <button type="button" class="btn" data-menu="git">More</button>
+      </form>
+      <button class="btn" id="gitInit" data-do="git" data-arg="init">Set up Git here</button>
+      </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-          <div>
-            <label>Slug Identifier:</label>
-            <input type="text" id="regName" class="retro-input" style="width:100%;" placeholder="myapp">
-          </div>
-          <div>
-            <label>Display Name:</label>
-            <input type="text" id="regDisplayName" class="retro-input" style="width:100%;" placeholder="My Application">
-          </div>
-        </div>
+      <div class="panel">
+      <div class="bar">
+        <h2><svg class="i" aria-hidden="true"><use href="#i-package"/></svg>Packages <span class="count" id="pkgCount"></span></h2>
+        <input type="search" id="pkgSearch" data-input="renderPackages" placeholder="Search" aria-label="Search packages">
+        <select id="pkgFilter" data-change="renderPackages" aria-label="Show packages">
+          <option value="all">All</option>
+          <option value="stowed">Stowed</option>
+          <option value="other">Not stowed</option>
+        </select>
+        <button class="btn" data-do="stow" data-arg="stow:__all__">Stow all</button>
+        <button class="btn" data-menu="stowAll">More</button>
+      </div>
+      <p class="bad" id="noStow" hidden>GNU Stow is not installed. Install the "stow" package first.</p>
+      <div class="rows" id="pkgRows"></div>
+      <details style="margin-top:12px">
+        <summary>Stow options</summary>
+        <label class="check"><input type="checkbox" id="noFolding"> Link single files, never whole folders (--no-folding)</label>
+        <label class="check"><input type="checkbox" id="dotPrefix"> Turn "dot-name" into ".name" (--dotfiles)</label>
+      </details>
+      </div>
+    </div>
+  </section>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-          <div>
-            <label>Version:</label>
-            <input type="text" id="regVersion" class="retro-input" style="width:100%;" placeholder="1.0.0">
-          </div>
-          <div>
-            <label>Description:</label>
-            <input type="text" id="regDescription" class="retro-input" style="width:100%;" placeholder="Summary...">
-          </div>
-        </div>
+  <!-- AgentBlock -->
+  <section id="view-agentblock" hidden>
+    <div class="head"><h1>AgentBlock</h1></div>
+    <p class="note">Hides folders from the apps below when you open them from the app menu or a new terminal. A program that tries to get around it still can.</p>
+    <p class="bad" id="abMissing" hidden style="margin-top:8px">Firejail is not installed. Install the "firejail" package first.</p>
 
-        <div style="margin-bottom:10px;">
-          <label>Icon Path:</label>
-          <input type="text" id="regIconPath" class="retro-input" style="width:100%;" placeholder="/opt/myapp/icon.png">
-        </div>
+    <div class="panel">
+    <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Hidden folders <span class="count" id="abFoldersN"></span></h2><button class="btn" data-do="abFolder">Hide a folder</button></div>
+    <div class="rows" id="abFolders"></div>
+    <div id="abClaudeRow" hidden>
+      <label class="check"><input type="checkbox" id="abClaude" data-change="abClaude"> Also add these folders to Claude Code's deny list</label>
+      <p class="bad small" id="abClaudeProblem"></p>
+    </div>
+    </div>
 
+    <div class="panel">
+    <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-apps"/></svg>Protected apps <span class="count" id="abAppsN"></span></h2></div>
+    <div class="rows" id="abApps"></div>
+    <form class="line" data-submit="abApp">
+      <input type="text" id="abAppInput" list="abAppList" placeholder="Add an app: type its name" aria-label="App to protect" autocomplete="off" required>
+      <datalist id="abAppList"></datalist>
+      <button class="btn">Protect</button>
+    </form>
+    </div>
+
+    <div class="panel">
+    <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg>Protected terminal commands <span class="count" id="abCmdsN"></span></h2></div>
+    <div class="rows" id="abCmds"></div>
+    <form class="line" data-submit="abCmd">
+      <input type="text" id="abCmdInput" placeholder="Add a command, such as claude" aria-label="Command to protect" autocomplete="off" required>
+      <button class="btn">Protect</button>
+    </form>
+    </div>
+
+    <div class="panel" id="abRunning" hidden>
+      <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-running"/></svg>Running now</h2></div>
+      <pre class="out"></pre>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="view-options" hidden>
+    <div class="head"><h1>Settings</h1></div>
+    <div class="panel">
+    <label class="check">Theme
+      <select id="theme" data-change="saveSettings">
+        <option value="system">Same as system</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" id="startDashboard" data-change="saveSettings"> Start on Dashboard</label>
+    </div>
+    <div class="panel">
+    <div class="bar"><h2>Pages in the menu</h2></div>
+    <div class="rows" id="tabRows"></div>
+    </div>
+    <div class="panel">
+    <div class="bar"><h2>Clinux 1.0</h2></div>
+    <div class="line">
+      <button class="btn" data-do="update">Update Clinux</button>
+      <button class="btn" data-do="resetSettings">Reset settings</button>
+      <a href="https://github.com/aradar46/Clinux" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
+    </div>
+  </section>
+</main>
+
+<!-- Install -->
+<dialog id="installDlg" aria-labelledby="installT">
+  <form data-submit="install">
+    <h2 id="installT">Install from archive</h2>
+    <label class="field"><span>Archive (.tar.gz, .tar.xz, .zip)</span>
+      <span class="with-btn"><input type="text" id="inArchive" data-change="inspect" required><button type="button" class="btn" data-do="browse" data-arg="inArchive:archive">Browse</button></span>
+    </label>
+    <p class="note small" id="inInfo" hidden></p>
+    <div class="two">
+      <label class="field"><span>Name</span><input type="text" id="inName" required></label>
+      <label class="field"><span>Version</span><input type="text" id="inVersion"></label>
+    </div>
+    <div>
+      <label class="check"><input type="checkbox" id="inMenu" checked> Show in app menu</label>
+      <label class="check"><input type="checkbox" id="inCmd" checked> Add terminal command</label>
+    </div>
+    <details>
+      <summary>More options</summary>
+      <div class="more">
+        <label class="field"><span>Install to</span><input type="text" id="inDest"></label>
+        <label class="field"><span>Short name (used for the command)</span><input type="text" id="inSlug"></label>
+        <label class="field"><span>Description</span><input type="text" id="inDesc"></label>
         <div>
-          <label><input type="checkbox" id="regCreateDesktop" checked> Create Desktop Shortcut</label><br>
-          <label><input type="checkbox" id="regCreateSymlink" checked> Create Terminal Symlink</label>
+          <label class="check"><input type="checkbox" id="inFlatten" checked> Skip the extra top folder inside the archive</label>
+          <label class="check"><input type="checkbox" id="inTerminal"> Runs in a terminal</label>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="retro-btn" onclick="app.closeModal('registerModal')">Cancel</button>
-        <button class="retro-btn retro-btn-green" onclick="app.submitRegister()">Register App</button>
-      </div>
+    </details>
+    <p class="bad" role="alert" hidden></p>
+    <div class="foot"><button type="button" class="btn" data-do="close">Cancel</button><button class="btn main">Install</button></div>
+  </form>
+</dialog>
+
+<!-- Add existing -->
+<dialog id="addDlg" aria-labelledby="addT">
+  <form data-submit="add">
+    <h2 id="addT">Add existing app</h2>
+    <label class="field"><span>App folder</span>
+      <span class="with-btn"><input type="text" id="adDir" data-change="detect" required><button type="button" class="btn" data-do="browse" data-arg="adDir:dir">Browse</button></span>
+    </label>
+    <label class="field"><span>Program file</span>
+      <span class="with-btn"><input type="text" id="adExec" required><button type="button" class="btn" data-do="browse" data-arg="adExec:executable:adDir">Browse</button></span>
+    </label>
+    <div class="two">
+      <label class="field"><span>Name</span><input type="text" id="adName" required></label>
+      <label class="field"><span>Version</span><input type="text" id="adVersion"></label>
     </div>
-  </div>
-
-  <!-- Update App Modal -->
-  <div id="updateModal" class="modal-backdrop">
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <span>UPDATE APPLICATION: <span id="updateAppNameHeader">App</span></span>
-        <button class="win-btn" onclick="app.closeModal('updateModal')" aria-label="Close dialog" title="Close dialog">X</button>
-      </div>
-      <div class="modal-body">
-        <div class="terminal-box" style="margin-bottom:10px;">
-          <div>Current: <strong id="updateCurrentName">App</strong> (<span id="updateCurrentVersion">v1.0.0</span>)</div>
-          <div id="updateCurrentPath" style="font-size:11px; color:var(--text-muted);">~/.local/opt/app</div>
-        </div>
-
-        <div style="margin-bottom:10px;">
-          <label>New Tarball Archive:</label>
-          <div style="display:flex; gap:6px;">
-            <input type="text" id="updateArchivePath" class="retro-input" style="flex:1;" placeholder="/home/user/Downloads/app-v2.0.tar.gz">
-            <button class="retro-btn" onclick="app.openFileBrowser('archive', 'updateArchivePath', app.onUpdateArchiveSelected)">Browse...</button>
-          </div>
-        </div>
-
-        <div id="updateSudoNotice" style="display:none; color:var(--c-warning-yellow); margin-bottom:10px;">
-          Notice: System folder upgrade requires sudo / PolicyKit prompt.
-        </div>
-
-        <div style="margin-bottom:10px;">
-          <label>New Version String:</label>
-          <input type="text" id="updateNewVersion" class="retro-input" style="width:100%;" placeholder="e.g. 2.0.0">
-        </div>
-
-        <div>
-          <label><input type="checkbox" id="updateFlattenWrapper" checked> Flatten wrapper folder in new archive</label>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="retro-btn" onclick="app.closeModal('updateModal')">Cancel</button>
-        <button class="retro-btn retro-btn-green" onclick="app.submitUpdate()">Perform Upgrade</button>
-      </div>
+    <div>
+      <label class="check"><input type="checkbox" id="adMenu" checked> Show in app menu</label>
+      <label class="check"><input type="checkbox" id="adCmd" checked> Add terminal command</label>
     </div>
-  </div>
-
-  <!-- Uninstall Modal -->
-  <div id="uninstallModal" class="modal-backdrop">
-    <div class="modal-dialog">
-      <div class="modal-header" style="background:#6e2020;">
-        <span>UNINSTALL APPLICATION</span>
-        <button class="win-btn" onclick="app.closeModal('uninstallModal')" aria-label="Close dialog" title="Close dialog">X</button>
+    <details>
+      <summary>More options</summary>
+      <div class="more">
+        <label class="field"><span>Short name (used for the command)</span><input type="text" id="adSlug"></label>
+        <label class="field"><span>Icon file</span>
+          <span class="with-btn"><input type="text" id="adIcon"><button type="button" class="btn" data-do="browse" data-arg="adIcon:all:adDir">Browse</button></span>
+        </label>
+        <label class="field"><span>Description</span><input type="text" id="adDesc"></label>
       </div>
-      <div class="modal-body">
-        <p style="margin-bottom:10px;">Confirm removal of <strong id="uninstallAppName">App</strong>?</p>
+    </details>
+    <p class="bad" role="alert" hidden></p>
+    <div class="foot"><button type="button" class="btn" data-do="close">Cancel</button><button class="btn main">Add</button></div>
+  </form>
+</dialog>
 
-        <div id="uninstallSudoNotice" style="display:none; color:var(--c-warning-yellow); margin-bottom:10px;">
-          Root permissions required to delete system files in /opt.
-        </div>
+<!-- Update app -->
+<dialog id="updateDlg" aria-labelledby="updateT">
+  <form data-submit="updateApp">
+    <h2 id="updateT"></h2>
+    <label class="field"><span>New archive</span>
+      <span class="with-btn"><input type="text" id="upArchive" data-change="guessVersion" required><button type="button" class="btn" data-do="browse" data-arg="upArchive:archive">Browse</button></span>
+    </label>
+    <label class="field"><span>New version</span><input type="text" id="upVersion"></label>
+    <label class="check"><input type="checkbox" id="upFlatten" checked> Skip the extra top folder inside the archive</label>
+    <p class="warn small" id="upSudo" hidden>This app is in a system folder. You will be asked for your password.</p>
+    <p class="bad" role="alert" hidden></p>
+    <div class="foot"><button type="button" class="btn" data-do="close">Cancel</button><button class="btn main">Update</button></div>
+  </form>
+</dialog>
 
-        <div class="terminal-box" style="margin-bottom:10px;">
-          <label><input type="checkbox" id="uninstDeleteFiles" checked> Delete directory & free <strong id="uninstSizeStr">0 MB</strong> (<code id="uninstPathStr">~/.local/opt/app</code>)</label><br>
-          <label><input type="checkbox" id="uninstDeleteDesktop" checked> Delete desktop shortcut (<code id="uninstDesktopStr">~/.local/share/applications/...</code>)</label><br>
-          <label><input type="checkbox" id="uninstDeleteSymlink" checked> Delete terminal symlink (<code id="uninstSymlinkStr">~/.local/bin/...</code>)</label>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="retro-btn" onclick="app.closeModal('uninstallModal')">Cancel</button>
-        <button class="retro-btn retro-btn-danger" onclick="app.submitUninstall()">Confirm Uninstall</button>
-      </div>
+<!-- Edit app -->
+<dialog id="editDlg" aria-labelledby="editT">
+  <form data-submit="editApp">
+    <h2 id="editT">Edit app</h2>
+    <div class="two">
+      <label class="field"><span>Name</span><input type="text" id="edName" required></label>
+      <label class="field"><span>Version</span><input type="text" id="edVersion"></label>
     </div>
-  </div>
-
-  <!-- Details / Edit Modal -->
-  <div id="detailsModal" class="modal-backdrop">
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <span>APP CONFIGURATION</span>
-        <button class="win-btn" onclick="app.closeModal('detailsModal')" aria-label="Close dialog" title="Close dialog">X</button>
-      </div>
-      <div class="modal-body">
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-          <div>
-            <label>Display Name:</label>
-            <input type="text" id="editDisplayName" class="retro-input" style="width:100%;">
-          </div>
-          <div>
-            <label>Version:</label>
-            <input type="text" id="editVersion" class="retro-input" style="width:100%;">
-          </div>
-        </div>
-
-        <div style="margin-bottom:10px;">
-          <label><input type="checkbox" id="editTerminal"> Interactive terminal application</label>
-        </div>
-
-        <div style="margin-bottom:10px;">
-          <label>Install Directory:</label>
-          <input type="text" id="editInstallPath" class="retro-input" style="width:100%;" readonly>
-        </div>
-
-        <div style="margin-bottom:10px;">
-          <label>Executable Path:</label>
-          <input type="text" id="editExecutablePath" class="retro-input" style="width:100%;">
-        </div>
-
-        <div style="margin-bottom:10px;">
-          <label>Icon Path:</label>
-          <input type="text" id="editIconPath" class="retro-input" style="width:100%;">
-        </div>
-
-        <div class="terminal-box" style="margin-bottom:10px;">
-          <div>Desktop Shortcut: <span id="editDesktopPathInfo">~/.local/share/applications/...</span> <button class="retro-btn" id="toggleDesktopBtn" onclick="app.toggleShortcut('desktop')">Toggle</button></div>
-          <div style="margin-top:6px;">Terminal Symlink: <span id="editSymlinkPathInfo">~/.local/bin/...</span> <button class="retro-btn" id="toggleSymlinkBtn" onclick="app.toggleShortcut('symlink')">Toggle</button></div>
-        </div>
-
-        <div>
-          <label>Notes:</label>
-          <textarea id="editNotes" class="retro-input" style="width:100%; height:45px;"></textarea>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="retro-btn" onclick="app.closeModal('detailsModal')">Close</button>
-        <button class="retro-btn retro-btn-green" onclick="app.saveAppEdit()">Save Changes</button>
-      </div>
+    <label class="field"><span>Program file</span>
+      <span class="with-btn"><input type="text" id="edExec" required><button type="button" class="btn" data-do="browse" data-arg="edExec:executable">Browse</button></span>
+    </label>
+    <label class="field"><span>Icon file</span>
+      <span class="with-btn"><input type="text" id="edIcon"><button type="button" class="btn" data-do="browse" data-arg="edIcon:all">Browse</button></span>
+    </label>
+    <label class="field"><span>Notes</span><input type="text" id="edNotes"></label>
+    <div>
+      <label class="check"><input type="checkbox" id="edMenu"> Show in app menu</label>
+      <label class="check"><input type="checkbox" id="edCmd"> Add terminal command</label>
+      <label class="check"><input type="checkbox" id="edTerminal"> Runs in a terminal</label>
     </div>
-  </div>
+    <p class="bad" role="alert" hidden></p>
+    <div class="foot"><button type="button" class="btn" data-do="close">Cancel</button><button class="btn main">Save</button></div>
+  </form>
+</dialog>
 
-  <!-- File Browser Modal -->
-  <div id="fileBrowserModal" class="modal-backdrop">
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <span>SELECT FILE OR DIRECTORY</span>
-        <button class="win-btn" onclick="app.closeModal('fileBrowserModal')" aria-label="Close dialog" title="Close dialog">X</button>
-      </div>
-      <div class="modal-body">
-        <div id="browserBreadcrumbs" style="margin-bottom:6px; font-weight:bold; color:var(--c-terminal-green);"></div>
-        <div id="browserQuickLinks" style="display:flex; gap:4px; margin-bottom:8px; flex-wrap:wrap;"></div>
-        <div id="browserItemsList" class="terminal-box" style="max-height:220px; overflow-y:auto;"></div>
-      </div>
-      <div class="modal-footer">
-        <span id="browserSelectedPreview" style="flex:1; font-size:11px; overflow:hidden; text-overflow:ellipsis;">No selection</span>
-        <button class="retro-btn" onclick="app.closeModal('fileBrowserModal')">Cancel</button>
-        <button class="retro-btn retro-btn-green" id="browserChooseBtn" onclick="app.confirmBrowserSelection()">Select</button>
-      </div>
+<!-- Remove app -->
+<dialog id="removeDlg" aria-labelledby="removeT">
+  <form data-submit="removeApp">
+    <h2 id="removeT"></h2>
+    <div>
+      <label class="check"><input type="checkbox" id="rmFiles" checked> <span id="rmFilesText"></span></label>
+      <label class="check"><input type="checkbox" id="rmMenu" checked> Remove from app menu</label>
+      <label class="check"><input type="checkbox" id="rmCmd" checked> Remove terminal command</label>
     </div>
-  </div>
+    <p class="warn small" id="rmSudo" hidden>This app is in a system folder. You will be asked for your password.</p>
+    <p class="bad" role="alert" hidden></p>
+    <div class="foot"><button type="button" class="btn" data-do="close">Cancel</button><button class="btn danger">Remove</button></div>
+  </form>
+</dialog>
 
-  <!-- Terminal Sudo Command Modal -->
-  <div id="sudoCommandModal" class="modal-backdrop">
-    <div class="modal-dialog">
-      <div class="modal-header" style="background:#7a5f14;">
-        <span>ROOT PRIVILEGES REQUIRED</span>
-        <button class="win-btn" onclick="app.closeModal('sudoCommandModal')" aria-label="Close dialog" title="Close dialog">X</button>
-      </div>
-      <div class="modal-body">
-        <p id="sudoCommandDesc" style="margin-bottom:8px;">Run this command in your terminal to clean root-protected target:</p>
-        <pre id="sudoCommandCode" class="terminal-box" style="margin-bottom:8px; user-select:all;"></pre>
-        <div id="sudoNonRootCleanNotice" style="display:none; color:var(--c-terminal-green-bright); margin-bottom:8px;"></div>
-      </div>
-      <div class="modal-footer">
-        <button class="retro-btn" onclick="app.copySudoCommand()">Copy Command</button>
-        <button class="retro-btn retro-btn-green" onclick="app.completeSudoCommandClean()">Done / Re-Scan</button>
-      </div>
+<!-- File picker -->
+<dialog id="picker" class="wide" aria-labelledby="pickT">
+  <form data-submit="pickChoose">
+    <h2 id="pickT"></h2>
+    <div class="crumbs" id="pickCrumbs"></div>
+    <div class="pick"><div class="places" id="pickPlaces"></div><div class="entries" id="pickEntries"></div></div>
+    <div class="foot">
+      <input type="search" id="pickFilter" data-input="renderPicker" placeholder="Filter" aria-label="Filter this folder" style="width:150px">
+      <label class="check" style="margin-right:auto"><input type="checkbox" id="pickHidden" data-change="pickHidden"> Hidden files</label>
+      <button type="button" class="btn" data-do="close">Cancel</button>
+      <button class="btn main" id="pickBtn"></button>
     </div>
-  </div>
+  </form>
+</dialog>
 
-  <!-- About Modal -->
-  <div id="aboutModal" class="modal-backdrop">
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <span>ABOUT CLINUX 1.0</span>
-        <button class="win-btn" onclick="app.closeModal('aboutModal')" aria-label="Close dialog" title="Close dialog">X</button>
-      </div>
-      <div class="modal-body">
-        <div class="terminal-box" style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:20px 16px;">
-          <img src="/static/icon.png" alt="Clinux" style="display:block; margin:0 auto 10px auto; width:64px; height:64px; image-rendering:pixelated;">
-          <div style="font-weight:bold; font-size:16px; color:var(--c-terminal-green-bright);">CLINUX 1.0</div>
-          <div style="margin:6px 0 10px 0;">
-            <a href="https://github.com/aradar46/Clinux" target="_blank" rel="noopener noreferrer" style="color:var(--c-terminal-green-bright); text-decoration:underline; font-size:11px;">https://github.com/aradar46/Clinux</a>
-          </div>
-          <div style="color:var(--text-muted); font-size:11px;">Linux Cleaner, Portable App Manager, AI Skill Switcher & Dotfiles Toolbox</div>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="retro-btn retro-btn-warn" onclick="app.triggerDirectUpdate()">[ U ] UPDATE</button>
-        <button class="retro-btn retro-btn-green" onclick="app.closeModal('aboutModal')">Close</button>
-      </div>
-    </div>
-  </div>
+<!-- Confirm -->
+<dialog id="askDlg" aria-labelledby="askT">
+  <form method="dialog">
+    <h2 id="askT"></h2>
+    <p id="askText"></p>
+    <div class="foot"><button class="btn" value="no">Cancel</button><button class="btn" id="askYes" value="yes"></button></div>
+  </form>
+</dialog>
 
-  <!-- Help Modal -->
-  <div id="helpModal" class="modal-backdrop">
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <span>CLINUX 1.0 HELP & KEYBOARD SHORTCUTS</span>
-        <button class="win-btn" onclick="app.closeModal('helpModal')" aria-label="Close dialog" title="Close dialog">X</button>
-      </div>
-      <div class="modal-body">
-        <div class="terminal-box">
-          <div style="font-weight:bold; color:var(--c-warning-yellow); margin-bottom:6px;">KEYBOARD NAVIGATION SHORTCUTS:</div>
-          <div><span class="key-hint">↑</span> / <span class="key-hint">↓</span> : Navigate menu items and tables</div>
-          <div><span class="key-hint">ENTER</span> : Open selected item or confirm</div>
-          <div><span class="key-hint">ESC</span> : Close active modal dialog or return</div>
-          <div><span class="key-hint">/</span> : Focus Search filter</div>
-          <div><span class="key-hint">?</span> : Open this Help window</div>
-          <div><span class="key-hint">Ctrl+K</span> : Open Command Palette</div>
-          <div><span class="key-hint">q</span> : Quit view / Close dialog</div>
-          <div style="margin-top:10px; font-weight:bold; color:var(--c-warning-yellow);">VISUAL DIRECTION:</div>
-          <div>1998 Vintage Linux Distro Utility — GNOME 1 + KDE 2 + Norton Utilities</div>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="retro-btn" onclick="app.closeModal('helpModal')">Close</button>
-      </div>
-    </div>
-  </div>
+<!-- Command output -->
+<dialog id="outDlg" class="wide" aria-labelledby="outT">
+  <form method="dialog">
+    <h2 id="outT"></h2>
+    <pre class="out" id="outText" tabindex="0"></pre>
+    <div class="foot"><button class="btn">Close</button></div>
+  </form>
+</dialog>
 
-  <!-- Toast Container -->
-  <div id="toastContainer" class="toast-container"></div>
+<!-- Admin command -->
+<dialog id="sudoDlg" class="wide" aria-labelledby="sudoT">
+  <form data-submit="sudoDone">
+    <h2 id="sudoT">Run this in a terminal</h2>
+    <p id="sudoText"></p>
+    <pre class="out" id="sudoCmd"></pre>
+    <div class="foot"><button type="button" class="btn" data-do="copySudo">Copy</button><button class="btn main">Done, scan again</button></div>
+  </form>
+</dialog>
 
-  <!-- JavaScript Frontend -->
-  <script src="/static/app.js?v=3.0"></script>
+<div id="menu" popover></div>
+<div id="toasts" popover="manual" role="status"></div>
+
+<script src="/static/app.js?v=4.2"></script>
 </body>
 </html>
