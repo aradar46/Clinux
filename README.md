@@ -12,7 +12,9 @@
 - **Dotfiles**: GUI Stow against `~/.dotfiles`.
 - **AgentBlock**: Hides private folders from chosen apps and terminal commands. Needs [Firejail](https://firejail.wordpress.com/). Stops normal access, not a program actively trying to escape. Snap and Flatpak apps are not supported. Can also add the folders to Claude Code's deny list.
 
-![1788585092103](image/README/1788585092103.png)
+![The Cleaner page](image/README/cleaner.png)
+
+![The AgentBlock page](image/README/agentblock.png)
 
 ## Start
 
