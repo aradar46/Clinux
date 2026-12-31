@@ -215,6 +215,48 @@ class TestDotfilesManager(unittest.TestCase):
         res_bad = self.mgr.run_command("rm -rf /")
         self.assertFalse(res_bad["success"])
 
+    def test_script_failure_is_reported_and_not_retried(self):
+        # The mock script does not know "update". It must fail, not fall back to git pull.
+        res = self.mgr.run_command("update")
+        self.assertFalse(res["success"])
+        self.assertIn("Unknown command update", res["output"])
+
+    def test_force_is_passed_to_the_script(self):
+        self.script_path.write_text('#!/bin/sh\necho "$@"\n')
+        self.assertEqual(self.mgr.run_command("update", force=True)["output"], "update --force")
+
+    def test_data_folders_are_not_packages(self):
+        (self.repo_dir / "gnome").mkdir()
+        self.assertIn("gnome", self.mgr.get_package_names())
+        (self.repo_dir / ".stow-local-ignore").write_text("# data\n(^|/)gnome(/|$)\n[broken\n")
+        names = self.mgr.get_package_names()
+        self.assertNotIn("gnome", names)
+        self.assertIn("zsh", names)
+
+    def test_save_works_when_the_other_machine_saved_first(self):
+        def git(cwd, *args):
+            subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@t", *args], cwd=str(cwd), check=True, capture_output=True)
+        hub, other = self.root_dir / "hub.git", self.root_dir / "other"
+        git(self.root_dir, "init", "-q", "--bare", "-b", "main", str(hub))
+        self.script_path.unlink()
+        (self.repo_dir / "zsh" / "a").write_text("1")
+        git(self.repo_dir, "init", "-q", "-b", "main")
+        for key in ("user.name", "user.email"):
+            git(self.repo_dir, "config", key, "t@t")
+        git(self.repo_dir, "add", "-A")
+        git(self.repo_dir, "commit", "-qm", "one")
+        git(self.repo_dir, "remote", "add", "origin", str(hub))
+        git(self.repo_dir, "push", "-qu", "origin", "main")
+        git(self.root_dir, "clone", "-q", str(hub), str(other))
+        (other / "b").write_text("from the other machine")
+        git(other, "add", "-A")
+        git(other, "commit", "-qm", "two")
+        git(other, "push", "-q")
+        (self.repo_dir / "zsh" / "a").write_text("2")
+        res = self.mgr.run_command("save", message="three")
+        self.assertTrue(res["success"], res["output"])
+        self.assertTrue((self.repo_dir / "b").exists())
+
     def test_disallow_unsafe_command(self):
         res = self.mgr.run_command("rm -rf /")
         self.assertFalse(res["success"])
@@ -237,6 +279,12 @@ class TestDotfilesHttpApi(unittest.TestCase):
         installer = Installer(db)
         cls.server = create_server(host="127.0.0.1", port=0, installer=installer)
         cls.db = Database(db_path)
+        # Never run these against the real ~/.dotfiles.
+        repo = Path(cls.temp_dir.name) / "repo"
+        repo.mkdir()
+        (repo / "dotfiles").write_text("#!/bin/sh\necho \"ran $1\"\n")
+        (repo / "dotfiles").chmod(0o755)
+        cls.db.save_options({**cls.db.get_options(), "dotfiles": {"repo_path": str(repo), "target_dir": cls.temp_dir.name}})
         cls.installer = Installer(cls.db)
         cls.server = create_server(host="127.0.0.1", port=0, installer=cls.installer)
         cls.port = cls.server.server_address[1]

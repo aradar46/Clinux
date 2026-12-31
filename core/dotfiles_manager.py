@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -34,6 +35,9 @@ class DotfilesManager:
         "log",
         "init",
     }
+
+    # Commands a repository's own 'dotfiles' script takes care of, if it has one.
+    SCRIPT_COMMANDS = {"save", "update", "check", "apply", "status", "gnome-out", "gnome-in"}
 
     def __init__(
         self,
@@ -116,6 +120,27 @@ class DotfilesManager:
             return f"Invalid package '{pkg}': Hidden directories are not stow packages"
         return None
 
+    def has_script(self) -> bool:
+        """True if the repository brings its own 'dotfiles' script."""
+        return self.script_path.is_file() and os.access(str(self.script_path), os.X_OK)
+
+    def _is_ignored(self, name: str) -> bool:
+        """Folders named in the repository's .stow-local-ignore hold data, not links."""
+        try:
+            patterns = (self.repo_dir / ".stow-local-ignore").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return False
+        for pattern in patterns:
+            pattern = pattern.strip()
+            if not pattern or pattern.startswith("#"):
+                continue
+            try:
+                if re.search(pattern, "/" + name):
+                    return True
+            except re.error:
+                continue
+        return False
+
     def get_package_names(self) -> List[str]:
         """
         Discover valid Stow packages (non-hidden subdirectories) in dotfiles repository.
@@ -127,7 +152,7 @@ class DotfilesManager:
         packages = []
         try:
             for item in sorted(self.repo_dir.iterdir()):
-                if item.is_dir() and not item.name.startswith(".") and item.name not in ignored_names:
+                if item.is_dir() and not item.name.startswith(".") and item.name not in ignored_names and not self._is_ignored(item.name):
                     packages.append(item.name)
         except Exception:
             pass
@@ -588,7 +613,7 @@ class DotfilesManager:
                 }
 
             elif action == "pull":
-                cmd = ["git", "pull"]
+                cmd = ["git", "pull", "--no-rebase", "--no-edit", "--autostash"]
                 res = subprocess.run(cmd, cwd=str(self.repo_dir), capture_output=True, text=True, timeout=60)
                 out = (res.stdout + res.stderr).strip()
                 return {
@@ -719,6 +744,12 @@ class DotfilesManager:
                     }
 
                 p_res = self.run_git("push", force=force)
+                if not p_res["success"] and not force and "rejected" in p_res.get("output", ""):
+                    # The other machine pushed first: bring that in, then try once more.
+                    pull = self.run_git("pull")
+                    combined_output.append(f"--> git pull:\n{pull.get('output', '')}")
+                    if pull["success"]:
+                        p_res = self.run_git("push")
                 combined_output.append(f"--> git push:\n{p_res.get('output', '')}")
                 return {
                     "success": p_res["success"],
@@ -760,24 +791,34 @@ class DotfilesManager:
         Maintains backward compatibility with legacy custom scripts while routing
         first-class stow and git commands.
         """
-        if self.script_path.exists() and os.access(str(self.script_path), os.X_OK):
+        # If the repository has its own script, use only that. Trying again with
+        # other rules after it fails is how repositories end up in a mess.
+        if command in self.SCRIPT_COMMANDS and self.has_script():
             cmd_args = [str(self.script_path), command]
+            if force:
+                cmd_args.append("--force")
             if message:
                 cmd_args.append(message)
             if package:
                 cmd_args.append(package)
             try:
-                res = subprocess.run(cmd_args, cwd=str(self.repo_dir), capture_output=True, text=True, timeout=120)
-                if res.returncode == 0:
-                    return {
-                        "success": True,
-                        "command": command,
-                        "output": (res.stdout + res.stderr).strip(),
-                        "returncode": res.returncode,
-                        "error": None,
-                    }
-            except Exception:
-                pass
+                res = subprocess.run(
+                    cmd_args, cwd=str(self.repo_dir), capture_output=True, text=True, timeout=900,
+                    stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+                )
+                output, code = (res.stdout + res.stderr).strip(), res.returncode
+                error = None if code == 0 else f"'{command}' did not finish"
+            except subprocess.TimeoutExpired:
+                output, code, error = "", -1, f"'{command}' took too long and was stopped"
+            except OSError as e:
+                output, code, error = "", -1, str(e)
+            return {
+                "success": code == 0,
+                "command": command,
+                "output": output,
+                "returncode": code,
+                "error": error,
+            }
 
         if command in ("gnome-out", "export-gnome"):
             return self._run_gnome_export()
@@ -797,9 +838,9 @@ class DotfilesManager:
 
         if command in self.ALLOWED_GIT_ACTIONS or command in ("save", "update"):
             if command == "save":
-                return self.run_git("commit_push", message=message, force=force)
+                return self.run_git("commit_push", message=message)
             if command == "update":
-                return self.run_git("pull")
+                return self.run_git("pull_overwrite" if force else "pull")
             return self.run_git(command, message=message, force=force)
 
         if command == "check":

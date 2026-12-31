@@ -349,6 +349,9 @@ async function loadDotfiles() {
   if (!exists) return;
 
   const changed = (git.modified_files || 0) + (git.untracked_files || 0);
+  $('syncPanel').hidden = !git.is_git;
+  $('syncInfo').textContent = git.behind ? 'Your other machine has saved changes. Press Update.'
+    : changed || git.ahead ? 'This machine has changes that are not saved yet.' : 'Everything is saved.';
   $('gitForm').hidden = !git.is_git;
   $('gitInit').hidden = !!git.is_git;
   $('gitInfo').textContent = !git.is_git ? 'This folder does not use Git yet.' : [
@@ -360,6 +363,15 @@ async function loadDotfiles() {
   $('gitInfo').title = git.last_commit ? `Last commit: ${git.last_commit}` : '';
   $('noStow').hidden = !!stow;
   renderPackages();
+
+  // Ask GitHub once per visit, so the Sync line knows about the other machine.
+  if (git.is_git && S.checkedRepo !== repo) {
+    S.checkedRepo = repo;
+    $('syncInfo').textContent = 'Checking GitHub.';
+    const checked = await api('dotfiles/git', { action: 'fetch' }).catch(() => ({}));
+    await loadDotfiles();
+    if (!checked.success) $('syncInfo').textContent = 'Could not reach GitHub.';
+  }
 }
 
 function renderPackages() {
@@ -407,21 +419,37 @@ async function stow(arg) {
   if (verb !== 'test') await loadDotfiles();
 }
 
+async function sync(command) {
+  if (command === 'update' && !await ask('Update this machine?',
+    'Your GNOME look, extensions, skills and settings will match the last save. GNOME changes you have not saved on this machine are replaced.', 'Update')) return;
+  await runSync(command);
+}
+
+async function runSync(command, force = false) {
+  const buttons = document.querySelectorAll('[data-do="sync"]');
+  buttons.forEach(b => { b.disabled = true; });
+  $('syncInfo').textContent = command === 'save' ? 'Saving. This can take a minute.' : 'Updating. This can take a minute.';
+  try {
+    const result = await api('dotfiles/run', { command, force });
+    if (!result.success) showOutput(command === 'save' ? 'Could not save' : 'Could not update', result);
+    else if (command === 'update' && result.output) showOutput('Updated', result);
+    else toast(command === 'save' ? 'Saved. Now press Update on your other machine.' : 'Updated.');
+  } finally {
+    buttons.forEach(b => { b.disabled = false; });
+    await loadDotfiles();
+  }
+}
+
 async function git(action) {
   const message = $('commitMsg').value.trim();
   if (action.startsWith('commit') && !message) {
     $('commitMsg').focus();
     throw new Error('Write what changed first.');
   }
-  if (action === 'force_push' && !await ask('Force push?',
-    'This replaces the history on the server with yours. It stops if someone else pushed in the meantime.', 'Force push', true)) return;
-  if (action === 'pull_overwrite' && !await ask('Throw away local changes?',
-    'Your dotfiles folder will match the server exactly. Changes you have not pushed are lost.', 'Throw away', true)) return;
-  const force = action === 'force_push';
-  const result = await api('dotfiles/git', { action: force ? 'push' : action, message, force });
+  const result = await api('dotfiles/git', { action, message });
   const reading = ['diff', 'status', 'log', 'fetch'].includes(action);
   if (reading || !result.success) showOutput(result.success ? `Git ${action}` : 'Git reported a problem', result);
-  else toast({ commit: 'Committed.', commit_push: 'Committed and pushed.', push: 'Pushed.', force_push: 'Pushed.', init: 'Git is set up.' }[action] || 'Up to date.');
+  else toast({ commit: 'Committed.', commit_push: 'Committed and pushed.', push: 'Pushed.', init: 'Git is set up.' }[action] || 'Up to date.');
   if (result.success && action.startsWith('commit')) $('commitMsg').value = '';
   await loadDotfiles();
 }
@@ -561,11 +589,7 @@ const MENUS = {
   ],
   found: key => [['Check details, then add', 'reviewFound', key], ['Ignore', 'ignoreFound', key]],
   git: () => [
-    ['Commit only', 'git', 'commit'],
-    ['Push', 'git', 'push'],
-    ['Pull with rebase', 'git', 'rebase'],
-    ['Fetch', 'git', 'fetch'],
-    null,
+    ['Check for changes', 'git', 'fetch'],
     ['Show changes', 'git', 'diff'],
     ['Status', 'git', 'status'],
     ['History', 'git', 'log'],
@@ -573,8 +597,7 @@ const MENUS = {
     ['Save GNOME settings here', 'gnome', 'gnome-out'],
     ['Load GNOME settings', 'gnome', 'gnome-in'],
     null,
-    ['Force push', 'git', 'force_push', true],
-    ['Pull and drop my changes', 'git', 'pull_overwrite', true],
+    ['Start over from GitHub', 'startOver', '', true],
   ],
   stowAll: () => [
     ['Test all (changes nothing)', 'stow', 'test:__all__'],
@@ -847,7 +870,12 @@ const ACTIONS = {
   renderPackages,
   stow,
   git,
-  commitPush: () => git('commit_push'),
+  sync,
+  startOver: async () => {
+    if (!S.dot.has_script) throw new Error('This needs a "dotfiles" script in your folder, because it makes a backup first.');
+    if (await ask('Start over from GitHub?', 'This machine will match GitHub exactly. Its own changes are kept in a backup branch.', 'Start over', true)) await runSync('update', true);
+  },
+  commitPush: () => git('commit'),
   pkgFiles: name => { S.openPkgs[S.openPkgs.has(name) ? 'delete' : 'add'](name); renderPackages(); },
   gnome: async command => {
     if (command === 'gnome-in' && !await ask('Load GNOME settings?', 'This replaces your current GNOME settings with the saved ones.', 'Load')) return;

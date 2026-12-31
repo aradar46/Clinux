@@ -140,15 +140,25 @@
     </div>
     <div class="empty" id="dotMissing" hidden></div>
     <div id="dotBody" hidden>
+      <div class="panel" id="syncPanel">
+      <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-git"/></svg>Sync</h2><span class="note small" id="syncInfo" role="status"></span></div>
+      <div class="line">
+        <button class="btn main" data-do="sync" data-arg="save">Save this machine</button>
+        <button class="btn" data-do="sync" data-arg="update">Update this machine</button>
+      </div>
+      <p class="note small" style="margin-top:10px">Changed something? Press Save here, then Update on your other machine.</p>
+      </div>
+      <button class="btn" id="gitInit" data-do="git" data-arg="init">Set up Git here</button>
+
+      <details class="group" style="margin-top:20px">
+      <summary>Advanced</summary>
       <div class="panel">
       <div class="bar"><h2><svg class="i" aria-hidden="true"><use href="#i-git"/></svg>Git</h2><span class="note small" id="gitInfo"></span></div>
       <form class="line" id="gitForm" data-submit="commitPush">
         <input type="text" id="commitMsg" placeholder="What changed?" aria-label="Commit message" required>
-        <button class="btn main">Commit &amp; push</button>
-        <button type="button" class="btn" data-do="git" data-arg="pull">Pull</button>
+        <button class="btn">Commit</button>
         <button type="button" class="btn" data-menu="git">More</button>
       </form>
-      <button class="btn" id="gitInit" data-do="git" data-arg="init">Set up Git here</button>
       </div>
 
       <div class="panel">
@@ -171,6 +181,7 @@
         <label class="check"><input type="checkbox" id="dotPrefix"> Turn "dot-name" into ".name" (--dotfiles)</label>
       </details>
       </div>
+      </details>
     </div>
   </section>
 
